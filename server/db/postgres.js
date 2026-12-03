@@ -1,3 +1,5 @@
+const { readFileSync } = require('node:fs');
+const { join } = require('node:path');
 const { Pool, types } = require('pg');
 
 // Only SQL supplied by the application reaches this function. User input is
@@ -61,9 +63,14 @@ function postgresRuntime(pool) {
 function openPostgres(connectionString) {
   const url = new URL(connectionString);
   for (const option of ['sslmode', 'sslcert', 'sslkey', 'sslrootcert']) url.searchParams.delete(option);
+  const ssl = { rejectUnauthorized: true };
+  if (url.hostname.endsWith('.pooler.supabase.com') || /^db\.[a-z0-9]+\.supabase\.co$/.test(url.hostname)) {
+    // Supabase signs its database certificates with its own CA.
+    ssl.ca = readFileSync(join(__dirname, 'supabase-root-2021.crt'));
+  }
   const pool = new Pool({
     connectionString: url.toString(),
-    ssl: { rejectUnauthorized: true },
+    ssl,
     max: 5,
     connectionTimeoutMillis: 5000,
     onConnect: (client) => client.query('SET search_path TO alpen, pg_catalog'),
