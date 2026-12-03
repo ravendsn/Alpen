@@ -13,7 +13,8 @@ Web-based inventory and sales order management system uniting sales, office, and
 │  ├─ index.html                      # shared SPA shell: landing, sign-in, and workspace
 │  ├─ css/app.css                     # shared design system and responsive styling
 │  ├─ js/app.js                       # role-based views, navigation, and API client
-│  └─ assets/                         # logos and other static assets
+│  └─ assets/                         # brand, hero, and SKU-mapped product imagery
+│     └─ products/                    # product thumbnails keyed by seeded SKU
 ├─ data/                              # local SQLite database (generated/ignored)
 │
 ├─ docs/
@@ -50,6 +51,7 @@ Web-based inventory and sales order management system uniting sales, office, and
 │
 └─ scripts/
    ├─ seed.js                           # schema initialization and demo data
+   ├─ repair-demo-customer-emails.js    # non-destructive repair for known demo rows
    ├─ smoke-milestone2.js               # M1–M2 end-to-end verification
    └─ smoke-milestone3.js               # M3 analytics and SSE verification
 
@@ -79,6 +81,25 @@ Run `npm run seed` only when you intentionally want to recreate the demo
 database; it resets the configured SQLite database before inserting the sample
 accounts and historical data.
 
+Demo customer records seeded by `scripts/seed.js` include receipt email
+addresses. New customers must provide a valid email before they can be used in
+the order desk; contact numbers accept phone-safe formatting. After an order is
+submitted, **Email preview** opens a prefilled `mailto:` draft. A Gmail/SMTP
+provider is not configured in this local demo, so the final send remains in the
+user's mail client.
+
+If an existing database was created before customer emails were added, repair
+only the documented demo rows without resetting orders or stock:
+
+```bash
+npm run repair:demo-emails
+```
+
+Use `node scripts/repair-demo-customer-emails.js --dry-run` to preview eligible
+rows. Existing emails are preserved, and custom customers remain untouched until
+an Office or Admin user adds a real address from the Customer directory. Orders
+cannot be submitted for a customer without an email address.
+
 ## Run locally
 
 From the repository root, start the Express server:
@@ -96,7 +117,29 @@ the repository root on port 5500, the app URL is
 `http://localhost:5500/public/index.html` (use your configured port if it
 differs). The client automatically sends API requests to port 3000 for local
 Live Server origins. Do not open the repository root on port 5500; that path
-does not serve the app's `public/` assets.
+does not serve the app's `public/` assets. Product cards resolve thumbnails from
+`public/assets/products/` by SKU and fall back to the generated bottle mark if
+an image is missing or fails to load.
+
+## Render and Supabase
+
+The Render Blueprint in `render.yaml` deploys Alpen as a Node web service.
+Apply the SQL migration under `supabase/migrations/` to the target Supabase
+project before the first deploy. It creates Alpen's private PostgreSQL schema.
+
+In Supabase, open **Connect** and choose **Session pooler** on port 5432.
+Supply that URI as Render's `DATABASE_URL`, with the database password
+URL-encoded if it contains URI separators. Supply a unique
+`ALPEN_ADMIN_PASSWORD` of at least 16 characters. The Blueprint generates
+`SESSION_SECRET`. Keep all three values in Render's environment settings.
+
+With a new database, Alpen creates the `alpen-admin` account on first start.
+Use the password you set in Render to sign in. Alpen preserves existing
+administrator accounts on subsequent deploys. The local `npm run seed`
+command creates a SQLite demo database.
+
+After deployment, open the service's `/api/health` endpoint and sign in from
+the public URL to verify the application and database connection.
 
 ## Local checks
 

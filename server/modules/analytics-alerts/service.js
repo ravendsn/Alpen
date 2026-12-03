@@ -1,7 +1,7 @@
 const { DEFAULT_SETTINGS } = require('../../config/constants');
 
-function settingNumber(db, key, fallback) {
-  const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(key);
+async function settingNumber(db, key, fallback) {
+  const row = await db.prepare('SELECT value FROM settings WHERE key = ?').get(key);
   const value = Number(row?.value);
   return Number.isFinite(value) ? value : fallback;
 }
@@ -20,10 +20,10 @@ function daysBetween(from, to) {
   return Math.floor((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000) + 1;
 }
 
-function resolvePeriod(db, { from, to } = {}) {
+async function resolvePeriod(db, { from, to } = {}) {
   const today = dateOnly(new Date());
   const end = to || today;
-  const velocityDays = Math.max(1, Math.floor(settingNumber(db, 'sales_velocity_days', DEFAULT_SETTINGS.sales_velocity_days)));
+  const velocityDays = Math.max(1, Math.floor(await settingNumber(db, 'sales_velocity_days', DEFAULT_SETTINGS.sales_velocity_days)));
   const start = from || shiftDate(end, -(velocityDays - 1));
   if (start > end) throw new Error('from must be on or before to');
   return { from: start, to: end, days: daysBetween(start, end) };
@@ -47,8 +47,8 @@ function percentChange(value, previous) {
   return round(((value - previous) / previous) * 100, 1);
 }
 
-function salesLines(db, period) {
-  const rows = db.prepare(`SELECT o.id AS order_id, date(o.dispatched_at) AS sale_date,
+async function salesLines(db, period) {
+  const rows = await db.prepare(`SELECT o.id AS order_id, substr(o.dispatched_at, 1, 10) AS sale_date,
       oi.product_id, oi.qty, oi.unit_price_cents, oi.line_total_cents,
       COALESCE(ret.returned_qty, 0) AS returned_qty
     FROM orders o
@@ -59,7 +59,7 @@ function salesLines(db, period) {
       GROUP BY order_item_id
     ) ret ON ret.order_item_id = oi.id
     WHERE o.dispatched_at IS NOT NULL
-      AND date(o.dispatched_at) BETWEEN date(?) AND date(?)`).all(period.from, period.to);
+      AND substr(o.dispatched_at, 1, 10) BETWEEN ? AND ?`).all(period.from, period.to);
 
   return rows.map((row) => {
     const units = Math.max(0, row.qty - row.returned_qty);
@@ -71,8 +71,8 @@ function salesLines(db, period) {
   });
 }
 
-function productPerformance(db, period) {
-  const products = db.prepare(`SELECT p.id AS product_id, p.name, p.sku, p.unit,
+async function productPerformance(db, period) {
+  const products = await db.prepare(`SELECT p.id AS product_id, p.name, p.sku, p.unit,
       p.unit_price_cents, p.reorder_level,
       COALESCE(s.on_hand, 0) AS on_hand,
       COALESCE(s.reserved, 0) AS reserved,
@@ -87,7 +87,7 @@ function productPerformance(db, period) {
     units: 0,
     revenue_cents: 0,
   }]));
-  for (const line of salesLines(db, period)) {
+  for (const line of await salesLines(db, period)) {
     const metric = metrics.get(line.product_id);
     if (metric) {
       metric.units += line.units;
@@ -102,8 +102,8 @@ function productPerformance(db, period) {
   }));
 }
 
-function salesSummary(db, period) {
-  const lines = salesLines(db, period);
+async function salesSummary(db, period) {
+  const lines = await salesLines(db, period);
   const orderIds = new Set(lines.map((line) => line.order_id));
   return {
     orders: orderIds.size,
@@ -112,8 +112,8 @@ function salesSummary(db, period) {
   };
 }
 
-function unmetRows(db, period) {
-  return db.prepare(`SELECT ud.id, date(ud.created_at) AS demand_date,
+async function unmetRows(db, period) {
+  return await db.prepare(`SELECT ud.id, substr(ud.created_at, 1, 10) AS demand_date,
       ud.product_id, p.name AS product_name,
       ud.customer_id, c.name AS customer_name,
       ud.requested_qty, ud.available_qty, ud.shortfall_qty, ud.unit_price_cents,
@@ -121,12 +121,12 @@ function unmetRows(db, period) {
     FROM unmet_demand ud
     JOIN products p ON p.id = ud.product_id
     LEFT JOIN customers c ON c.id = ud.customer_id
-    WHERE date(ud.created_at) BETWEEN date(?) AND date(?)
+    WHERE substr(ud.created_at, 1, 10) BETWEEN ? AND ?
     ORDER BY ud.created_at DESC, ud.id DESC`).all(period.from, period.to);
 }
 
-function unmetSummary(db, period) {
-  const rows = unmetRows(db, period);
+async function unmetSummary(db, period) {
+  const rows = await unmetRows(db, period);
   return {
     value_cents: rows.reduce((sum, row) => sum + row.lost_value_cents, 0),
     shortfall_units: rows.reduce((sum, row) => sum + row.shortfall_qty, 0),
@@ -134,9 +134,9 @@ function unmetSummary(db, period) {
   };
 }
 
-function pendingApprovals(db) {
-  const threshold = settingNumber(db, 'hold_aging_hours', DEFAULT_SETTINGS.hold_aging_hours);
-  const rows = db.prepare(`SELECT a.id AS approval_id, a.order_id, o.order_no, o.total_cents,
+async function pendingApprovals(db) {
+  const threshold = await settingNumber(db, 'hold_aging_hours', DEFAULT_SETTINGS.hold_aging_hours);
+  const rows = await db.prepare(`SELECT a.id AS approval_id, a.order_id, o.order_no, o.total_cents,
       a.status, a.requested_at, a.hold_since
     FROM approvals a
     JOIN orders o ON o.id = a.order_id
@@ -153,17 +153,17 @@ function pendingApprovals(db) {
   });
 }
 
-function getOverview(db, period) {
+async function getOverview(db, period) {
   const previous = previousPeriod(period);
-  const currentSales = salesSummary(db, period);
-  const previousSales = salesSummary(db, previous);
-  const currentUnmet = unmetSummary(db, period);
-  const previousUnmet = unmetSummary(db, previous);
-  const approvals = pendingApprovals(db);
-  const lowStock = db.prepare('SELECT COUNT(*) AS count FROM v_product_availability WHERE is_below_reorder = 1').get().count;
+  const currentSales = await salesSummary(db, period);
+  const previousSales = await salesSummary(db, previous);
+  const currentUnmet = await unmetSummary(db, period);
+  const previousUnmet = await unmetSummary(db, previous);
+  const approvals = await pendingApprovals(db);
+  const lowStock = (await db.prepare('SELECT COUNT(*) AS count FROM v_product_availability WHERE is_below_reorder = 1').get()).count;
   return {
     period: { from: period.from, to: period.to },
-    orders_today: salesSummary(db, { from: dateOnly(new Date()), to: dateOnly(new Date()), days: 1 }).orders,
+    orders_today: (await salesSummary(db, { from: dateOnly(new Date()), to: dateOnly(new Date()), days: 1 })).orders,
     orders_period: currentSales.orders,
     revenue_cents: {
       value: currentSales.revenue_cents,
@@ -182,8 +182,8 @@ function getOverview(db, period) {
   };
 }
 
-function getMovers(db, period, limit) {
-  const metrics = productPerformance(db, period);
+async function getMovers(db, period, limit) {
+  const metrics = await productPerformance(db, period);
   const fast = [...metrics]
     .filter((metric) => metric.units > 0)
     .sort((a, b) => b.units - a.units || b.revenue_cents - a.revenue_cents)
@@ -202,7 +202,7 @@ function getMovers(db, period, limit) {
   return { fast: fast.map(shape), slow: slow.map(shape) };
 }
 
-function getSalesTrend(db, period, granularity) {
+async function getSalesTrend(db, period, granularity) {
   const groups = new Map();
   const keyFor = (date) => {
     if (granularity === 'day') return date;
@@ -211,7 +211,7 @@ function getSalesTrend(db, period, granularity) {
     value.setUTCDate(value.getUTCDate() - mondayOffset);
     return dateOnly(value);
   };
-  for (const line of salesLines(db, period)) {
+  for (const line of await salesLines(db, period)) {
     const key = keyFor(line.sale_date);
     const group = groups.get(key) || { date: key, orders: new Set(), units: 0, revenue_cents: 0 };
     group.orders.add(line.order_id);
@@ -229,10 +229,10 @@ function getSalesTrend(db, period, granularity) {
   return { period: { from: period.from, to: period.to }, granularity, rows };
 }
 
-function getAbc(db, period) {
-  const aCutoff = settingNumber(db, 'abc_a_cutoff_pct', DEFAULT_SETTINGS.abc_a_cutoff_pct);
-  const bCutoff = settingNumber(db, 'abc_b_cutoff_pct', DEFAULT_SETTINGS.abc_b_cutoff_pct);
-  const metrics = productPerformance(db, period).filter((metric) => metric.revenue_cents > 0)
+async function getAbc(db, period) {
+  const aCutoff = await settingNumber(db, 'abc_a_cutoff_pct', DEFAULT_SETTINGS.abc_a_cutoff_pct);
+  const bCutoff = await settingNumber(db, 'abc_b_cutoff_pct', DEFAULT_SETTINGS.abc_b_cutoff_pct);
+  const metrics = (await productPerformance(db, period)).filter((metric) => metric.revenue_cents > 0)
     .sort((a, b) => b.revenue_cents - a.revenue_cents);
   const total = metrics.reduce((sum, metric) => sum + metric.revenue_cents, 0);
   let cumulative = 0;
@@ -251,9 +251,9 @@ function getAbc(db, period) {
   return { period: { from: period.from, to: period.to }, data, meta: { a_cutoff_pct: aCutoff, b_cutoff_pct: bCutoff } };
 }
 
-function getDaysOfStock(db, period, riskOnly) {
+async function getDaysOfStock(db, period, riskOnly) {
   const threshold = DEFAULT_SETTINGS.days_of_stock_threshold;
-  return productPerformance(db, period)
+  return (await productPerformance(db, period))
     .filter((metric) => !riskOnly || metric.is_below_reorder || (metric.days_of_stock_left !== null && metric.days_of_stock_left <= threshold))
     .map((metric) => ({
       product_id: metric.product_id,
@@ -265,8 +265,8 @@ function getDaysOfStock(db, period, riskOnly) {
     }));
 }
 
-function getUnmetDemand(db, period, groupBy) {
-  const raw = unmetRows(db, period);
+async function getUnmetDemand(db, period, groupBy) {
+  const raw = await unmetRows(db, period);
   const grouped = new Map();
   for (const row of raw) {
     const key = groupBy === 'product' ? String(row.product_id) : groupBy === 'customer' ? String(row.customer_id || 'unknown') : row.demand_date;
@@ -293,9 +293,9 @@ function getUnmetDemand(db, period, groupBy) {
   };
 }
 
-function getAlerts(db, type) {
+async function getAlerts(db, type) {
   const alerts = [];
-  const stockRows = db.prepare(`SELECT product_id, name, available, reorder_level
+  const stockRows = await db.prepare(`SELECT product_id, name, available, reorder_level
     FROM v_product_availability WHERE is_below_reorder = 1 ORDER BY available ASC, name`).all();
   for (const row of stockRows) {
     if (!type || type === 'LOW_STOCK') alerts.push({
@@ -306,10 +306,10 @@ function getAlerts(db, type) {
       entity_id: row.product_id,
     });
   }
-  for (const row of pendingApprovals(db).filter((approval) => approval.is_aging)) {
+  for (const row of (await pendingApprovals(db)).filter((approval) => approval.is_aging)) {
     if (!type || type === 'AGING_APPROVAL') alerts.push({
       type: 'AGING_APPROVAL',
-      severity: row.age_hours > (2 * settingNumber(db, 'hold_aging_hours', DEFAULT_SETTINGS.hold_aging_hours)) ? 'HIGH' : 'MEDIUM',
+      severity: row.age_hours > (2 * await settingNumber(db, 'hold_aging_hours', DEFAULT_SETTINGS.hold_aging_hours)) ? 'HIGH' : 'MEDIUM',
       message: `Order ${row.order_no} has waited ${row.age_hours} hours for a decision`,
       entity_type: 'ORDER',
       entity_id: row.order_id,
@@ -320,9 +320,9 @@ function getAlerts(db, type) {
   return alerts;
 }
 
-function getActions(db, period) {
+async function getActions(db, period) {
   const actions = [];
-  const metrics = productPerformance(db, period);
+  const metrics = await productPerformance(db, period);
   const reorderCoverDays = DEFAULT_SETTINGS.reorder_cover_days;
   for (const metric of metrics) {
     if (metric.is_below_reorder || (metric.days_of_stock_left !== null && metric.days_of_stock_left <= DEFAULT_SETTINGS.days_of_stock_threshold)) {
@@ -351,10 +351,10 @@ function getActions(db, period) {
       });
     }
   }
-  for (const approval of pendingApprovals(db).filter((row) => row.is_aging)) {
+  for (const approval of (await pendingApprovals(db)).filter((row) => row.is_aging)) {
     actions.push({
       type: 'AGING_APPROVAL',
-      severity: approval.age_hours > (2 * settingNumber(db, 'hold_aging_hours', DEFAULT_SETTINGS.hold_aging_hours)) ? 'HIGH' : 'MEDIUM',
+      severity: approval.age_hours > (2 * await settingNumber(db, 'hold_aging_hours', DEFAULT_SETTINGS.hold_aging_hours)) ? 'HIGH' : 'MEDIUM',
       title: `Decide order ${approval.order_no}`,
       detail: `${approval.age_hours} hours waiting for approval`,
       suggested_qty: 0,
@@ -363,7 +363,7 @@ function getActions(db, period) {
       value_cents: approval.total_cents,
     });
   }
-  const hotspot = getUnmetDemand(db, { from: shiftDate(period.to, -6), to: period.to, days: 7 }, 'product').rows[0];
+  const hotspot = (await getUnmetDemand(db, { from: shiftDate(period.to, -6), to: period.to, days: 7 }, 'product')).rows[0];
   if (hotspot) {
     actions.push({
       type: 'UNMET_DEMAND_HOTSPOT',
@@ -381,14 +381,14 @@ function getActions(db, period) {
     .map((action, index) => ({ rank: index + 1, ...action }));
 }
 
-function getReturnsByReason(db, period) {
-  return db.prepare(`SELECT ri.reason_code,
+async function getReturnsByReason(db, period) {
+  return await db.prepare(`SELECT ri.reason_code,
       SUM(ri.qty) AS returned_units,
       SUM(CASE WHEN ri.is_restockable = 1 THEN ri.qty ELSE 0 END) AS restockable_units,
       SUM(CASE WHEN ri.is_restockable = 0 THEN ri.qty ELSE 0 END) AS not_restocked_units
     FROM return_items ri
     JOIN returns r ON r.id = ri.return_id
-    WHERE date(r.recorded_at) BETWEEN date(?) AND date(?)
+    WHERE substr(r.recorded_at, 1, 10) BETWEEN ? AND ?
     GROUP BY ri.reason_code ORDER BY returned_units DESC`).all(period.from, period.to);
 }
 

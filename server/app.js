@@ -2,15 +2,17 @@ const express = require('express');
 const crypto = require('node:crypto');
 const path = require('node:path');
 const env = require('./config/env');
-const { openInitializedDatabase } = require('./db/connection');
+const { openInitializedDatabase, sqliteRuntime } = require('./db/connection');
 const EventBus = require('./shared/events/event-bus');
 const notFound = require('./shared/middleware/not-found');
 const errorHandler = require('./shared/middleware/error-handler');
 const apiRouter = require('./routes');
 
 function createApp({ db, eventBus = new EventBus(), logger = console } = {}) {
-  const database = db || openInitializedDatabase({ dbPath: env.dbPath, schemaPath: env.schemaPath });
-  database.exec(`
+  let database = db;
+  if (!database) {
+    const sqlite = openInitializedDatabase({ dbPath: env.dbPath, schemaPath: env.schemaPath });
+    sqlite.exec(`
     CREATE TABLE IF NOT EXISTS feedback_cases (
       id INTEGER PRIMARY KEY,
       customer_id INTEGER REFERENCES customers(id),
@@ -33,7 +35,9 @@ function createApp({ db, eventBus = new EventBus(), logger = console } = {}) {
     CREATE INDEX IF NOT EXISTS idx_feedback_status ON feedback_cases(status, priority, created_at);
     CREATE INDEX IF NOT EXISTS idx_feedback_order ON feedback_cases(order_id);
     CREATE INDEX IF NOT EXISTS idx_feedback_product ON feedback_cases(product_id);
-  `);
+    `);
+    database = sqliteRuntime(sqlite);
+  }
   const app = express();
 
   app.disable('x-powered-by');
@@ -76,8 +80,8 @@ function createApp({ db, eventBus = new EventBus(), logger = console } = {}) {
 
   app.use(express.static(path.join(env.rootDir, 'public')));
 
-  app.get('/api/health', (_req, res) => {
-    database.prepare('SELECT 1 AS ok').get();
+  app.get('/api/health', async (_req, res) => {
+    await database.prepare('SELECT 1 AS ok FROM users LIMIT 1').get();
     res.json({ data: { status: 'ok', service: 'order-pulse' } });
   });
 

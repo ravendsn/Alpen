@@ -21,8 +21,8 @@ const FEEDBACK_TYPES = ['CUSTOMER_COMPLAINT', 'DAMAGED_GOODS', 'WRONG_ITEM', 'ST
 const FEEDBACK_PRIORITIES = ['LOW', 'MEDIUM', 'HIGH', 'URGENT'];
 const FEEDBACK_STATUSES = ['OPEN', 'IN_PROGRESS', 'RESOLVED', 'CLOSED'];
 
-function feedbackRecord(db, id) {
-  const row = db.prepare(`SELECT f.*, c.name AS customer_name, o.order_no, p.name AS product_name,
+async function feedbackRecord(db, id) {
+  const row = await db.prepare(`SELECT f.*, c.name AS customer_name, o.order_no, p.name AS product_name,
       creator.full_name AS creator_name, assignee.full_name AS assignee_name
     FROM feedback_cases f
     LEFT JOIN customers c ON c.id = f.customer_id
@@ -35,7 +35,7 @@ function feedbackRecord(db, id) {
   return row;
 }
 
-router.get('/feedback-cases', requireRole('OFFICE', 'WAREHOUSE', 'MANAGER', 'ADMIN'), (req, res, next) => {
+router.get('/feedback-cases', requireRole('OFFICE', 'WAREHOUSE', 'MANAGER', 'ADMIN'), async (req, res, next) => {
   try {
     const { page, limit, offset } = parsePagination(req.query);
     const where = [];
@@ -50,14 +50,14 @@ router.get('/feedback-cases', requireRole('OFFICE', 'WAREHOUSE', 'MANAGER', 'ADM
     }
     if (req.query.q) {
       const query = `%${String(req.query.q).trim()}%`;
-      where.push('(f.description LIKE ? OR c.name LIKE ? OR o.order_no LIKE ? OR p.name LIKE ?)');
+      where.push('(LOWER(f.description) LIKE LOWER(?) OR LOWER(c.name) LIKE LOWER(?) OR LOWER(o.order_no) LIKE LOWER(?) OR LOWER(p.name) LIKE LOWER(?))');
       params.push(query, query, query, query);
     }
     const clause = where.length ? `WHERE ${where.join(' AND ')}` : '';
-    const total = req.db.prepare(`SELECT COUNT(*) AS total FROM feedback_cases f
+    const total = (await req.db.prepare(`SELECT COUNT(*) AS total FROM feedback_cases f
       LEFT JOIN customers c ON c.id = f.customer_id LEFT JOIN orders o ON o.id = f.order_id
-      LEFT JOIN products p ON p.id = f.product_id ${clause}`).get(...params).total;
-    const rows = req.db.prepare(`SELECT f.*, c.name AS customer_name, o.order_no, p.name AS product_name,
+      LEFT JOIN products p ON p.id = f.product_id ${clause}`).get(...params)).total;
+    const rows = await req.db.prepare(`SELECT f.*, c.name AS customer_name, o.order_no, p.name AS product_name,
         creator.full_name AS creator_name, assignee.full_name AS assignee_name
       FROM feedback_cases f
       LEFT JOIN customers c ON c.id = f.customer_id
@@ -72,7 +72,7 @@ router.get('/feedback-cases', requireRole('OFFICE', 'WAREHOUSE', 'MANAGER', 'ADM
   } catch (error) { return next(error); }
 });
 
-router.post('/feedback-cases', requireRole('OFFICE', 'WAREHOUSE', 'MANAGER', 'ADMIN'), requireJsonBody, (req, res, next) => {
+router.post('/feedback-cases', requireRole('OFFICE', 'WAREHOUSE', 'MANAGER', 'ADMIN'), requireJsonBody, async (req, res, next) => {
   try {
     const description = requireText(req.body?.description, 'description', { max: 1000 });
     const caseType = String(req.body?.case_type || 'CUSTOMER_COMPLAINT').toUpperCase();
@@ -83,77 +83,77 @@ router.post('/feedback-cases', requireRole('OFFICE', 'WAREHOUSE', 'MANAGER', 'AD
     const orderId = req.body?.order_id ? getPositiveId(req.body.order_id, 'order_id') : null;
     const productId = req.body?.product_id ? getPositiveId(req.body.product_id, 'product_id') : null;
     const assignedTo = req.body?.assigned_to ? getPositiveId(req.body.assigned_to, 'assigned_to') : null;
-    const result = req.db.prepare(`INSERT INTO feedback_cases
+    const result = await req.db.prepare(`INSERT INTO feedback_cases
       (customer_id, order_id, product_id, created_by, assigned_to, case_type, priority, description)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(customerId, orderId, productId, req.user.id, assignedTo, caseType, priority, description);
-    const record = feedbackRecord(req.db, Number(result.lastInsertRowid));
-    recordAudit(req.db, { actorUserId: req.user.id, action: 'FEEDBACK_CASE_CREATED', entityType: 'FEEDBACK_CASE', entityId: record.id, after: record });
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`).get(customerId, orderId, productId, req.user.id, assignedTo, caseType, priority, description);
+    const record = await feedbackRecord(req.db, Number(result.id));
+    await recordAudit(req.db, { actorUserId: req.user.id, action: 'FEEDBACK_CASE_CREATED', entityType: 'FEEDBACK_CASE', entityId: record.id, after: record });
     return sendData(res, record, 201);
   } catch (error) { return next(error); }
 });
 
-router.patch('/feedback-cases/:id', requireRole('OFFICE', 'WAREHOUSE', 'MANAGER', 'ADMIN'), requireJsonBody, (req, res, next) => {
+router.patch('/feedback-cases/:id', requireRole('OFFICE', 'WAREHOUSE', 'MANAGER', 'ADMIN'), requireJsonBody, async (req, res, next) => {
   try {
     const id = getPositiveId(req.params.id);
-    const before = feedbackRecord(req.db, id);
+    const before = await feedbackRecord(req.db, id);
     const fields = [];
     const params = [];
     if (req.body.status !== undefined) {
       const status = String(req.body.status).toUpperCase();
       if (!FEEDBACK_STATUSES.includes(status)) throw validationError([{ field: 'status', message: 'invalid feedback status' }]);
       fields.push('status = ?'); params.push(status);
-      if (['RESOLVED', 'CLOSED'].includes(status)) fields.push("resolved_at = datetime('now')");
+      if (['RESOLVED', 'CLOSED'].includes(status)) fields.push("resolved_at = CAST(CURRENT_TIMESTAMP AS TEXT)");
     }
     if (req.body.resolution !== undefined) { fields.push('resolution = ?'); params.push(req.body.resolution === null ? null : requireText(req.body.resolution, 'resolution', { max: 1000 })); }
     if (req.body.assigned_to !== undefined) { fields.push('assigned_to = ?'); params.push(req.body.assigned_to === null ? null : getPositiveId(req.body.assigned_to, 'assigned_to')); }
     if (!fields.length) throw validationError([{ field: 'body', message: 'must include status, resolution, or assigned_to' }]);
-    fields.push("updated_at = datetime('now')");
+    fields.push("updated_at = CAST(CURRENT_TIMESTAMP AS TEXT)");
     params.push(id);
-    req.db.prepare(`UPDATE feedback_cases SET ${fields.join(', ')} WHERE id = ?`).run(...params);
-    const after = feedbackRecord(req.db, id);
-    recordAudit(req.db, { actorUserId: req.user.id, action: 'FEEDBACK_CASE_UPDATED', entityType: 'FEEDBACK_CASE', entityId: id, before, after });
+    await req.db.prepare(`UPDATE feedback_cases SET ${fields.join(', ')} WHERE id = ?`).run(...params);
+    const after = await feedbackRecord(req.db, id);
+    await recordAudit(req.db, { actorUserId: req.user.id, action: 'FEEDBACK_CASE_UPDATED', entityType: 'FEEDBACK_CASE', entityId: id, before, after });
     return sendData(res, after);
   } catch (error) { return next(error); }
 });
 
-function pickList(db, id) {
-  const row = db.prepare(`SELECT pl.*, o.order_no, o.status AS order_status, c.name AS customer_name
+async function pickList(db, id) {
+  const row = await db.prepare(`SELECT pl.*, o.order_no, o.status AS order_status, c.name AS customer_name
     FROM pick_lists pl JOIN orders o ON o.id = pl.order_id JOIN customers c ON c.id = o.customer_id
     WHERE pl.id = ?`).get(id);
   if (!row) return null;
-  const items = db.prepare(`SELECT oi.id AS order_item_id, oi.product_id, p.sku, p.name, p.unit, oi.qty, oi.unit_price_cents
+  const items = await db.prepare(`SELECT oi.id AS order_item_id, oi.product_id, p.sku, p.name, p.unit, oi.qty, oi.unit_price_cents
     FROM order_items oi JOIN products p ON p.id = oi.product_id WHERE oi.order_id = ? ORDER BY oi.id`).all(row.order_id);
   return { id: row.id, order_id: row.order_id, order_no: row.order_no, customer_name: row.customer_name, order_status: row.order_status, status: row.status, generated_by: row.generated_by, generated_at: row.generated_at, packed_by: row.packed_by, packed_at: row.packed_at, items };
 }
 
-router.post('/orders/:id/pick-list', requireRole('WAREHOUSE', 'ADMIN'), (req, res, next) => {
+router.post('/orders/:id/pick-list', requireRole('WAREHOUSE', 'ADMIN'), async (req, res, next) => {
   try {
     const orderId = getPositiveId(req.params.id);
-    const result = transaction(req.db, () => {
-      const order = getOrderRecord(req.db, orderId);
+    const result = await transaction(req.db, async (db) => {
+      const order = await getOrderRecord(db, orderId);
       if (!order) throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Order not found');
       if (order.status !== 'APPROVED') throw new AppError(409, ERROR_CODES.INVALID_TRANSITION, 'Only approved orders can receive a pick list');
       const timestamp = new Date().toISOString();
-      const inserted = req.db.prepare(`INSERT INTO pick_lists (order_id, status, generated_by, generated_at)
-        VALUES (?, 'GENERATED', ?, ?)`).run(orderId, req.user.id, timestamp);
-      req.db.prepare("UPDATE orders SET status = 'PICKING', updated_at = ? WHERE id = ?").run(timestamp, orderId);
-      recordAudit(req.db, { actorUserId: req.user.id, action: 'PICK_LIST_GENERATED', entityType: 'ORDER', entityId: orderId, after: { status: 'PICKING', pick_list_id: inserted.lastInsertRowid }, createdAt: timestamp });
-      return pickList(req.db, Number(inserted.lastInsertRowid));
+      const inserted = await db.prepare(`INSERT INTO pick_lists (order_id, status, generated_by, generated_at)
+        VALUES (?, 'GENERATED', ?, ?) RETURNING id`).get(orderId, req.user.id, timestamp);
+      await db.prepare("UPDATE orders SET status = 'PICKING', updated_at = ? WHERE id = ?").run(timestamp, orderId);
+      await recordAudit(db, { actorUserId: req.user.id, action: 'PICK_LIST_GENERATED', entityType: 'ORDER', entityId: orderId, after: { status: 'PICKING', pick_list_id: inserted.id }, createdAt: timestamp });
+      return await pickList(db, Number(inserted.id));
     });
-    publishOrderStatusChanged(req.eventBus, req.db, orderId);
+    await publishOrderStatusChanged(req.eventBus, req.db, orderId);
     return sendData(res, result, 201);
   } catch (error) { return next(error); }
 });
 
-router.get('/pick-lists', requireRole('WAREHOUSE', 'OFFICE', 'MANAGER', 'ADMIN'), (req, res, next) => {
+router.get('/pick-lists', requireRole('WAREHOUSE', 'OFFICE', 'MANAGER', 'ADMIN'), async (req, res, next) => {
   try {
     const { page, limit, offset } = parsePagination(req.query);
     const status = req.query.status;
     if (status !== undefined && !['GENERATED', 'PACKED', 'DISPATCHED'].includes(status)) throw validationError([{ field: 'status', message: 'invalid pick-list status' }]);
     const params = status ? [status] : [];
     const clause = status ? "WHERE pl.status = ?" : '';
-    const total = req.db.prepare(`SELECT COUNT(*) AS total FROM pick_lists pl ${clause}`).get(...params).total;
-    const rows = req.db.prepare(`SELECT pl.id, pl.order_id, o.order_no, c.name AS customer_name,
+    const total = (await req.db.prepare(`SELECT COUNT(*) AS total FROM pick_lists pl ${clause}`).get(...params)).total;
+    const rows = await req.db.prepare(`SELECT pl.id, pl.order_id, o.order_no, c.name AS customer_name,
       pl.status, pl.generated_by, pl.generated_at, pl.packed_by, pl.packed_at
       FROM pick_lists pl JOIN orders o ON o.id = pl.order_id JOIN customers c ON c.id = o.customer_id
       ${clause} ORDER BY pl.generated_at DESC LIMIT ? OFFSET ?`).all(...params, limit, offset);
@@ -161,66 +161,66 @@ router.get('/pick-lists', requireRole('WAREHOUSE', 'OFFICE', 'MANAGER', 'ADMIN')
   } catch (error) { return next(error); }
 });
 
-router.get('/pick-lists/:id', requireRole('WAREHOUSE', 'OFFICE', 'MANAGER', 'ADMIN'), (req, res, next) => {
+router.get('/pick-lists/:id', requireRole('WAREHOUSE', 'OFFICE', 'MANAGER', 'ADMIN'), async (req, res, next) => {
   try {
-    const result = pickList(req.db, getPositiveId(req.params.id));
+    const result = await pickList(req.db, getPositiveId(req.params.id));
     if (!result) throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Pick list not found');
     return sendData(res, result);
   } catch (error) { return next(error); }
 });
 
-router.post('/pick-lists/:id/pack', requireRole('WAREHOUSE', 'ADMIN'), (req, res, next) => {
+router.post('/pick-lists/:id/pack', requireRole('WAREHOUSE', 'ADMIN'), async (req, res, next) => {
   try {
     const pickListId = getPositiveId(req.params.id);
-    const result = transaction(req.db, () => {
-      const list = req.db.prepare('SELECT * FROM pick_lists WHERE id = ?').get(pickListId);
+    const result = await transaction(req.db, async (db) => {
+      const list = await db.prepare('SELECT * FROM pick_lists WHERE id = ?').get(pickListId);
       if (!list) throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Pick list not found');
       if (list.status !== 'GENERATED') throw new AppError(409, ERROR_CODES.INVALID_TRANSITION, 'Pick list is not awaiting packing');
       const timestamp = new Date().toISOString();
-      req.db.prepare("UPDATE pick_lists SET status = 'PACKED', packed_by = ?, packed_at = ? WHERE id = ?").run(req.user.id, timestamp, pickListId);
-      recordAudit(req.db, { actorUserId: req.user.id, action: 'PICK_LIST_PACKED', entityType: 'PICK_LIST', entityId: pickListId, after: { status: 'PACKED' }, createdAt: timestamp });
-      return pickList(req.db, pickListId);
+      await db.prepare("UPDATE pick_lists SET status = 'PACKED', packed_by = ?, packed_at = ? WHERE id = ?").run(req.user.id, timestamp, pickListId);
+      await recordAudit(db, { actorUserId: req.user.id, action: 'PICK_LIST_PACKED', entityType: 'PICK_LIST', entityId: pickListId, after: { status: 'PACKED' }, createdAt: timestamp });
+      return await pickList(db, pickListId);
     });
     return sendData(res, result);
   } catch (error) { return next(error); }
 });
 
-router.post('/orders/:id/dispatch', requireRole('WAREHOUSE', 'ADMIN'), (req, res, next) => {
+router.post('/orders/:id/dispatch', requireRole('WAREHOUSE', 'ADMIN'), async (req, res, next) => {
   try {
     const orderId = getPositiveId(req.params.id);
     const remarks = req.body?.remarks === undefined ? null : requireText(req.body.remarks, 'remarks', { max: 500 });
-    const result = transaction(req.db, () => {
-      const order = getOrderRecord(req.db, orderId);
+    const result = await transaction(req.db, async (db) => {
+      const order = await getOrderRecord(db, orderId);
       if (!order) throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Order not found');
       if (order.status !== 'PICKING') throw new AppError(409, ERROR_CODES.INVALID_TRANSITION, 'Only picking orders can be dispatched');
-      const list = req.db.prepare("SELECT * FROM pick_lists WHERE order_id = ? AND status = 'PACKED'").get(orderId);
+      const list = await db.prepare("SELECT * FROM pick_lists WHERE order_id = ? AND status = 'PACKED'").get(orderId);
       if (!list) throw new AppError(409, ERROR_CODES.INVALID_TRANSITION, 'Order must have a packed pick list before dispatch');
       const timestamp = new Date().toISOString();
-      stock.consumeOrderReservations(req.db, { orderId, actorUserId: req.user.id });
-      const dispatch = req.db.prepare('INSERT INTO dispatches (order_id, dispatched_by, dispatched_at, remarks) VALUES (?, ?, ?, ?)').run(orderId, req.user.id, timestamp, remarks);
-      req.db.prepare("UPDATE pick_lists SET status = 'DISPATCHED' WHERE id = ?").run(list.id);
-      req.db.prepare("UPDATE orders SET status = 'FULFILLED', dispatched_at = ?, updated_at = ? WHERE id = ?").run(timestamp, timestamp, orderId);
-      recordAudit(req.db, { actorUserId: req.user.id, action: 'ORDER_DISPATCHED', entityType: 'ORDER', entityId: orderId, after: { status: 'FULFILLED', dispatch_id: dispatch.lastInsertRowid }, createdAt: timestamp });
-      return getOrder(req.db, orderId);
+      await stock.consumeOrderReservations(db, { orderId, actorUserId: req.user.id });
+      const dispatch = await db.prepare('INSERT INTO dispatches (order_id, dispatched_by, dispatched_at, remarks) VALUES (?, ?, ?, ?) RETURNING id').get(orderId, req.user.id, timestamp, remarks);
+      await db.prepare("UPDATE pick_lists SET status = 'DISPATCHED' WHERE id = ?").run(list.id);
+      await db.prepare("UPDATE orders SET status = 'FULFILLED', dispatched_at = ?, updated_at = ? WHERE id = ?").run(timestamp, timestamp, orderId);
+      await recordAudit(db, { actorUserId: req.user.id, action: 'ORDER_DISPATCHED', entityType: 'ORDER', entityId: orderId, after: { status: 'FULFILLED', dispatch_id: dispatch.id }, createdAt: timestamp });
+      return await getOrder(db, orderId);
     });
-    publishOrderStatusChanged(req.eventBus, req.db, orderId);
-    result.items.forEach((item) => publishStockChanged(req.eventBus, req.db, item.product_id));
+    await publishOrderStatusChanged(req.eventBus, req.db, orderId);
+    for (const item of result.items) await publishStockChanged(req.eventBus, req.db, item.product_id);
     return sendData(res, result);
   } catch (error) { return next(error); }
 });
 
 const RETURN_REASONS = ['DAMAGED', 'EXPIRED', 'WRONG_ITEM', 'CUSTOMER_REFUSED', 'OVERDELIVERED', 'OTHER'];
 
-router.post('/orders/:id/returns', requireRole('OFFICE', 'WAREHOUSE', 'ADMIN'), requireJsonBody, requireIdempotencyKey, (req, res, next) => {
+router.post('/orders/:id/returns', requireRole('OFFICE', 'WAREHOUSE', 'ADMIN'), requireJsonBody, requireIdempotencyKey, async (req, res, next) => {
   try {
     const orderId = getPositiveId(req.params.id);
     const endpoint = `/api/orders/${orderId}/returns`;
-    const claimed = transaction(req.db, () => claimIdempotency(req.db, { userId: req.user.id, key: req.idempotency.key, endpoint, requestHash: req.idempotency.requestHash }));
-    if (replayIfAvailable(claimed, res)) return undefined;
     if (!Array.isArray(req.body?.items) || !req.body.items.length) throw new AppError(400, ERROR_CODES.VALIDATION_ERROR, 'Request validation failed', [{ field: 'items', message: 'must contain at least one line' }]);
     const note = req.body.note === undefined ? null : requireText(req.body.note, 'note', { max: 500 });
-    const result = transaction(req.db, () => {
-      const order = getOrderRecord(req.db, orderId);
+    const result = await transaction(req.db, async (db) => {
+      const claimed = await claimIdempotency(db, { userId: req.user.id, key: req.idempotency.key, endpoint, requestHash: req.idempotency.requestHash });
+      if (claimed.response_status !== null) return { replay: claimed };
+      const order = await getOrderRecord(db, orderId);
       if (!order) throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Order not found');
       if (!['FULFILLED', 'PARTIALLY_RETURNED'].includes(order.status)) throw new AppError(409, ERROR_CODES.INVALID_TRANSITION, 'Only fulfilled orders can receive returns');
       const seen = new Set();
@@ -233,44 +233,43 @@ router.post('/orders/:id/returns', requireRole('OFFICE', 'WAREHOUSE', 'ADMIN'), 
         const qty = requireInteger(item.qty, `items[${index}].qty`, { min: 1 });
         if (!RETURN_REASONS.includes(item.reason_code)) throw new AppError(400, ERROR_CODES.VALIDATION_ERROR, 'Request validation failed', [{ field: `items[${index}].reason_code`, message: 'invalid return reason' }]);
         if (typeof item.is_restockable !== 'boolean') throw new AppError(400, ERROR_CODES.VALIDATION_ERROR, 'Request validation failed', [{ field: `items[${index}].is_restockable`, message: 'must be boolean' }]);
-        const orderItem = req.db.prepare(`SELECT oi.id, oi.product_id, oi.qty AS dispatched_qty
+        const orderItem = await db.prepare(`SELECT oi.id, oi.product_id, oi.qty AS dispatched_qty
           FROM order_items oi WHERE oi.id = ? AND oi.order_id = ?`).get(item.order_item_id, orderId);
         if (!orderItem) throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Order item not found');
-        const returned = req.db.prepare(`SELECT COALESCE(SUM(ri.qty), 0) AS qty FROM return_items ri
-          JOIN returns r ON r.id = ri.return_id WHERE r.order_id = ? AND ri.order_item_id = ?`).get(orderId, item.order_item_id).qty;
+        const returned = (await db.prepare(`SELECT COALESCE(SUM(ri.qty), 0) AS qty FROM return_items ri
+          JOIN returns r ON r.id = ri.return_id WHERE r.order_id = ? AND ri.order_item_id = ?`).get(orderId, item.order_item_id)).qty;
         if (returned + qty > orderItem.dispatched_qty) throw new AppError(422, ERROR_CODES.RETURN_QTY_EXCEEDED, 'Return quantity exceeds dispatched quantity');
         lines.push({ ...item, ...orderItem, qty });
       }
       const timestamp = new Date().toISOString();
-      const returnResult = req.db.prepare('INSERT INTO returns (order_id, recorded_by, recorded_at, note) VALUES (?, ?, ?, ?)').run(orderId, req.user.id, timestamp, note);
-      const returnId = Number(returnResult.lastInsertRowid);
-      const insertItem = req.db.prepare('INSERT INTO return_items (return_id, order_item_id, product_id, qty, reason_code, is_restockable) VALUES (?, ?, ?, ?, ?, ?)');
+      const returnResult = await db.prepare('INSERT INTO returns (order_id, recorded_by, recorded_at, note) VALUES (?, ?, ?, ?) RETURNING id').get(orderId, req.user.id, timestamp, note);
+      const returnId = Number(returnResult.id);
+      const insertItem = db.prepare('INSERT INTO return_items (return_id, order_item_id, product_id, qty, reason_code, is_restockable) VALUES (?, ?, ?, ?, ?, ?)');
       for (const line of lines) {
-        insertItem.run(returnId, line.order_item_id, line.product_id, line.qty, line.reason_code, line.is_restockable ? 1 : 0);
-        if (line.is_restockable) stock.restockReturnLine(req.db, { productId: line.product_id, qty: line.qty, returnId, actorUserId: req.user.id });
+        await insertItem.run(returnId, line.order_item_id, line.product_id, line.qty, line.reason_code, line.is_restockable ? 1 : 0);
+        if (line.is_restockable) await stock.restockReturnLine(db, { productId: line.product_id, qty: line.qty, returnId, actorUserId: req.user.id });
       }
-      const totals = req.db.prepare(`SELECT COALESCE(SUM(oi.qty), 0) AS ordered_qty,
+      const totals = await db.prepare(`SELECT COALESCE(SUM(oi.qty), 0) AS ordered_qty,
           COALESCE((SELECT SUM(ri.qty) FROM return_items ri JOIN returns r ON r.id = ri.return_id WHERE r.order_id = ?), 0) AS returned_qty
         FROM order_items oi WHERE oi.order_id = ?`).get(orderId, orderId);
       const status = totals.returned_qty >= totals.ordered_qty ? 'RETURNED' : 'PARTIALLY_RETURNED';
-      req.db.prepare('UPDATE orders SET status = ?, updated_at = ? WHERE id = ?').run(status, timestamp, orderId);
-      recordAudit(req.db, { actorUserId: req.user.id, action: 'RETURN_RECORDED', entityType: 'RETURN', entityId: returnId, after: { order_id: orderId, status }, createdAt: timestamp });
+      await db.prepare('UPDATE orders SET status = ?, updated_at = ? WHERE id = ?').run(status, timestamp, orderId);
+      await recordAudit(db, { actorUserId: req.user.id, action: 'RETURN_RECORDED', entityType: 'RETURN', entityId: returnId, after: { order_id: orderId, status }, createdAt: timestamp });
       const body = { data: { id: returnId, order_id: orderId, order_status: status, restocked_units: lines.filter((line) => line.is_restockable).reduce((sum, line) => sum + line.qty, 0), not_restocked_units: lines.filter((line) => !line.is_restockable).reduce((sum, line) => sum + line.qty, 0), recorded_at: timestamp } };
-      storeIdempotencyResponse(req.db, { userId: req.user.id, key: req.idempotency.key, endpoint, status: 201, body });
+      await storeIdempotencyResponse(db, { userId: req.user.id, key: req.idempotency.key, endpoint, status: 201, body });
       return { status: 201, body };
     });
-    if (result.status === 201) {
-      publishOrderStatusChanged(req.eventBus, req.db, orderId);
-      req.body.items.filter((item) => item.is_restockable).forEach((item) => {
-        const orderItem = req.db.prepare('SELECT product_id FROM order_items WHERE id = ? AND order_id = ?').get(item.order_item_id, orderId);
-        if (orderItem) publishStockChanged(req.eventBus, req.db, orderItem.product_id);
-      });
+    if (replayIfAvailable(result.replay, res)) return undefined;
+    await publishOrderStatusChanged(req.eventBus, req.db, orderId);
+    for (const item of req.body.items.filter((line) => line.is_restockable)) {
+      const orderItem = await req.db.prepare('SELECT product_id FROM order_items WHERE id = ? AND order_id = ?').get(item.order_item_id, orderId);
+      if (orderItem) await publishStockChanged(req.eventBus, req.db, orderItem.product_id);
     }
     return res.status(result.status).json(result.body);
   } catch (error) { return next(error); }
 });
 
-router.get('/returns', requireRole('OFFICE', 'WAREHOUSE', 'MANAGER', 'ADMIN'), (req, res, next) => {
+router.get('/returns', requireRole('OFFICE', 'WAREHOUSE', 'MANAGER', 'ADMIN'), async (req, res, next) => {
   try {
     const { page, limit, offset } = parsePagination(req.query);
     const where = [];
@@ -281,20 +280,20 @@ router.get('/returns', requireRole('OFFICE', 'WAREHOUSE', 'MANAGER', 'ADMIN'), (
     if (from) { where.push('r.recorded_at >= ?'); params.push(`${from}T00:00:00.000Z`); }
     if (to) { where.push('r.recorded_at < ?'); params.push(`${to}T23:59:59.999Z`); }
     const clause = where.length ? `WHERE ${where.join(' AND ')}` : '';
-    const total = req.db.prepare(`SELECT COUNT(*) AS total FROM returns r ${clause}`).get(...params).total;
-    const rows = req.db.prepare(`SELECT r.id, r.order_id, o.order_no, r.recorded_by, r.recorded_at, r.note
+    const total = (await req.db.prepare(`SELECT COUNT(*) AS total FROM returns r ${clause}`).get(...params)).total;
+    const rows = await req.db.prepare(`SELECT r.id, r.order_id, o.order_no, r.recorded_by, r.recorded_at, r.note
       FROM returns r JOIN orders o ON o.id = r.order_id ${clause}
       ORDER BY r.recorded_at DESC, r.id DESC LIMIT ? OFFSET ?`).all(...params, limit, offset);
     return sendData(res, rows, 200, { page, limit, total });
   } catch (error) { return next(error); }
 });
 
-router.get('/returns/:id', requireRole('OFFICE', 'WAREHOUSE', 'MANAGER', 'ADMIN'), (req, res, next) => {
+router.get('/returns/:id', requireRole('OFFICE', 'WAREHOUSE', 'MANAGER', 'ADMIN'), async (req, res, next) => {
   try {
     const id = getPositiveId(req.params.id);
-    const row = req.db.prepare('SELECT r.*, o.order_no FROM returns r JOIN orders o ON o.id = r.order_id WHERE r.id = ?').get(id);
+    const row = await req.db.prepare('SELECT r.*, o.order_no FROM returns r JOIN orders o ON o.id = r.order_id WHERE r.id = ?').get(id);
     if (!row) throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Return not found');
-    const items = req.db.prepare('SELECT * FROM return_items WHERE return_id = ? ORDER BY id').all(id).map((item) => ({ ...item, is_restockable: Boolean(item.is_restockable) }));
+    const items = (await req.db.prepare('SELECT * FROM return_items WHERE return_id = ? ORDER BY id').all(id)).map((item) => ({ ...item, is_restockable: Boolean(item.is_restockable) }));
     return sendData(res, { ...row, items });
   } catch (error) { return next(error); }
 });

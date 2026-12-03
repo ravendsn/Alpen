@@ -15,11 +15,11 @@ const router = express.Router();
 const auth = authenticate({ secret: env.sessionSecret });
 router.use(auth);
 
-function periodFor(req) {
+async function periodFor(req) {
   const from = parseDateQuery(req.query.from, 'from');
   const to = parseDateQuery(req.query.to, 'to');
   try {
-    return analytics.resolvePeriod(req.db, { from, to });
+    return await analytics.resolvePeriod(req.db, { from, to });
   } catch (error) {
     throw new AppError(400, ERROR_CODES.VALIDATION_ERROR, 'Request validation failed', [{ field: 'from', message: error.message }]);
   }
@@ -70,55 +70,55 @@ function stream(req, res) {
   req.on('close', close);
 }
 
-router.get('/analytics/overview', requireRole('MANAGER', 'OFFICE', 'ADMIN'), (req, res, next) => {
-  try { return sendData(res, analytics.getOverview(req.db, periodFor(req))); } catch (error) { return next(error); }
+router.get('/analytics/overview', requireRole('MANAGER', 'OFFICE', 'ADMIN'), async (req, res, next) => {
+  try { return sendData(res, await analytics.getOverview(req.db, await periodFor(req))); } catch (error) { return next(error); }
 });
 
-router.get('/analytics/movers', requireRole('MANAGER', 'OFFICE', 'ADMIN'), (req, res, next) => {
-  try { return sendData(res, analytics.getMovers(req.db, periodFor(req), limitFor(req))); } catch (error) { return next(error); }
+router.get('/analytics/movers', requireRole('MANAGER', 'OFFICE', 'ADMIN'), async (req, res, next) => {
+  try { return sendData(res, await analytics.getMovers(req.db, await periodFor(req), limitFor(req))); } catch (error) { return next(error); }
 });
 
-router.get('/analytics/sales-trend', requireRole('MANAGER', 'OFFICE', 'ADMIN'), (req, res, next) => {
+router.get('/analytics/sales-trend', requireRole('MANAGER', 'OFFICE', 'ADMIN'), async (req, res, next) => {
   try {
     const granularity = req.query.granularity || 'day';
     if (!['day', 'week'].includes(granularity)) throw validationError([{ field: 'granularity', message: 'must be day or week' }]);
-    return sendData(res, analytics.getSalesTrend(req.db, periodFor(req), granularity));
+    return sendData(res, await analytics.getSalesTrend(req.db, await periodFor(req), granularity));
   } catch (error) { return next(error); }
 });
 
-router.get('/analytics/abc', requireRole('MANAGER', 'OFFICE', 'ADMIN'), (req, res, next) => {
+router.get('/analytics/abc', requireRole('MANAGER', 'OFFICE', 'ADMIN'), async (req, res, next) => {
   try {
-    const result = analytics.getAbc(req.db, periodFor(req));
+    const result = await analytics.getAbc(req.db, await periodFor(req));
     return sendData(res, result.data, 200, { ...result.meta, period: result.period });
   } catch (error) { return next(error); }
 });
 
-router.get('/analytics/days-of-stock', requireRole('MANAGER', 'OFFICE', 'ADMIN'), (req, res, next) => {
-  try { return sendData(res, analytics.getDaysOfStock(req.db, periodFor(req), parseBooleanQuery(req.query.risk_only, 'risk_only') || false)); } catch (error) { return next(error); }
+router.get('/analytics/days-of-stock', requireRole('MANAGER', 'OFFICE', 'ADMIN'), async (req, res, next) => {
+  try { return sendData(res, await analytics.getDaysOfStock(req.db, await periodFor(req), parseBooleanQuery(req.query.risk_only, 'risk_only') || false)); } catch (error) { return next(error); }
 });
 
-router.get('/analytics/unmet-demand', requireRole('MANAGER', 'OFFICE', 'ADMIN'), (req, res, next) => {
+router.get('/analytics/unmet-demand', requireRole('MANAGER', 'OFFICE', 'ADMIN'), async (req, res, next) => {
   try {
     const groupBy = req.query.group_by || 'product';
     if (!['product', 'customer', 'day'].includes(groupBy)) throw validationError([{ field: 'group_by', message: 'must be product, customer, or day' }]);
-    return sendData(res, analytics.getUnmetDemand(req.db, periodFor(req), groupBy));
+    return sendData(res, await analytics.getUnmetDemand(req.db, await periodFor(req), groupBy));
   } catch (error) { return next(error); }
 });
 
-router.get('/analytics/returns-by-reason', requireRole('MANAGER', 'OFFICE', 'ADMIN'), (req, res, next) => {
-  try { return sendData(res, { period: periodFor(req), rows: analytics.getReturnsByReason(req.db, periodFor(req)) }); } catch (error) { return next(error); }
+router.get('/analytics/returns-by-reason', requireRole('MANAGER', 'OFFICE', 'ADMIN'), async (req, res, next) => {
+  try { return sendData(res, { period: await periodFor(req), rows: await analytics.getReturnsByReason(req.db, await periodFor(req)) }); } catch (error) { return next(error); }
 });
 
-router.get('/alerts', (req, res, next) => {
+router.get('/alerts', async (req, res, next) => {
   try {
     const type = req.query.type;
     if (type !== undefined && !['LOW_STOCK', 'AGING_APPROVAL'].includes(type)) throw validationError([{ field: 'type', message: 'must be LOW_STOCK or AGING_APPROVAL' }]);
-    return sendData(res, analytics.getAlerts(req.db, type));
+    return sendData(res, await analytics.getAlerts(req.db, type));
   } catch (error) { return next(error); }
 });
 
-router.get('/actions', requireRole('MANAGER', 'OFFICE', 'ADMIN'), (req, res, next) => {
-  try { return sendData(res, analytics.getActions(req.db, periodFor(req))); } catch (error) { return next(error); }
+router.get('/actions', requireRole('MANAGER', 'OFFICE', 'ADMIN'), async (req, res, next) => {
+  try { return sendData(res, await analytics.getActions(req.db, await periodFor(req))); } catch (error) { return next(error); }
 });
 
 router.get(['/alerts/stream', '/stream'], (req, res, next) => {

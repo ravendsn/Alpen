@@ -7,6 +7,7 @@ Claude.md
 Codex.md
 node_modules/
 data/
+supabase/.temp/
 *.db
 *.db-shm
 *.db-wal
