@@ -19,13 +19,14 @@
 
   const API = resolveApiBase();
   const API_CREDENTIALS = API.startsWith('/') ? 'same-origin' : 'include';
+  const ACCOUNTS_STORAGE_KEY = 'orderPulseAccounts';
   const ROLE_LABELS = { AGENT: 'Sales agent', OFFICE: 'Office', WAREHOUSE: 'Warehouse', MANAGER: 'Manager', ADMIN: 'Administrator' };
   const ROLE_VIEWS = {
     AGENT: [{ id: 'agent', label: 'Order desk', icon: 'arrow' }, { id: 'orders', label: 'My orders', icon: 'list' }, { id: 'customers', label: 'Customers', icon: 'users' }, { id: 'products', label: 'Product catalog', icon: 'box' }],
-    OFFICE: [{ id: 'approvals', label: 'Approval queue', icon: 'check' }, { id: 'agent', label: 'Create order', icon: 'plus' }, { id: 'orders', label: 'Orders', icon: 'list' }, { id: 'customers', label: 'Customers', icon: 'users' }, { id: 'feedback', label: 'Issues & feedback', icon: 'flag' }, { id: 'office-analytics', label: 'Analytics', icon: 'chart' }],
+    OFFICE: [{ id: 'approvals', label: 'Approval queue', icon: 'check' }, { id: 'agent', label: 'Create order', icon: 'plus' }, { id: 'orders', label: 'Orders', icon: 'list' }, { id: 'customers', label: 'Customers', icon: 'users' }, { id: 'returns', label: 'Returns desk', icon: 'return' }, { id: 'feedback', label: 'Issues & feedback', icon: 'flag' }, { id: 'office-analytics', label: 'Analytics', icon: 'chart' }, { id: 'products', label: 'Product catalog', icon: 'box' }],
     WAREHOUSE: [{ id: 'warehouse', label: 'Fulfillment board', icon: 'grid' }, { id: 'returns', label: 'Returns desk', icon: 'return' }, { id: 'inventory', label: 'Inventory', icon: 'box' }, { id: 'feedback', label: 'Issues & feedback', icon: 'flag' }],
-    MANAGER: [{ id: 'manager', label: 'Command center', icon: 'chart' }, { id: 'orders', label: 'Orders', icon: 'list' }, { id: 'approvals', label: 'Approvals', icon: 'check' }, { id: 'warehouse', label: 'Fulfillment', icon: 'grid' }, { id: 'feedback', label: 'Issues & feedback', icon: 'flag' }],
-    ADMIN: [{ id: 'admin', label: 'Admin console', icon: 'settings' }, { id: 'manager', label: 'Business signal', icon: 'chart' }, { id: 'orders', label: 'Orders', icon: 'list' }, { id: 'products', label: 'Product catalog', icon: 'box' }, { id: 'feedback', label: 'Issues & feedback', icon: 'flag' }],
+    MANAGER: [{ id: 'manager', label: 'Command center', icon: 'chart' }, { id: 'orders', label: 'Orders', icon: 'list' }, { id: 'approvals', label: 'Approvals', icon: 'check' }, { id: 'warehouse', label: 'Fulfillment', icon: 'grid' }, { id: 'feedback', label: 'Issues & feedback', icon: 'flag' }, { id: 'products', label: 'Product catalog', icon: 'box' }],
+    ADMIN: [{ id: 'admin', label: 'Admin console', icon: 'settings' }, { id: 'manager', label: 'Business signal', icon: 'chart' }, { id: 'orders', label: 'Orders', icon: 'list' }, { id: 'products', label: 'Product catalog', icon: 'box' }, { id: 'feedback', label: 'Issues & feedback', icon: 'flag' }, { id: 'approvals', label: 'Approvals', icon: 'check' }],
   };
   const ICONS = {
     arrow: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
@@ -71,6 +72,7 @@
   const dateTime = (value) => value ? new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value)) : '—';
   const dateOnly = (value) => value ? new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium' }).format(new Date(`${value}T00:00:00Z`)) : '—';
   const escapeHtml = (value) => String(value ?? '').replace(/[&<>'"]/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#039;', '"': '&quot;' }[character]));
+  const roleOptionsMarkup = (selectedRole = '') => Object.entries(ROLE_LABELS).map(([role, label]) => `<option value="${role}" ${role === selectedRole ? 'selected' : ''}>${escapeHtml(label)}</option>`).join('');
   const initials = (name = 'OP') => name.split(/\s+/).map((part) => part[0]).join('').slice(0, 2).toUpperCase();
   const icon = (name) => ICONS[name] || ICONS.grid;
   const STATUS_LABELS = { PENDING_APPROVAL: 'Needs approval', ON_HOLD: 'On hold', CUSTOMER_ORDER: 'Customer order', IN_PROGRESS: 'In progress', PARTIALLY_RETURNED: 'Partially returned', FULFILLED: 'Fulfilled', GENERATED: 'Ready to pick', PACKED: 'Packed', DISPATCHED: 'Dispatched', CANCELLED: 'Cancelled', REJECTED: 'Rejected', APPROVED: 'Approved' };
@@ -122,6 +124,7 @@
     $('#intro-screen').classList.toggle('is-hidden', name !== 'intro');
     $('#landing-screen').classList.toggle('is-hidden', name !== 'landing');
     $('#login-screen').classList.toggle('is-hidden', name !== 'login');
+    $('#register-screen').classList.toggle('is-hidden', name !== 'register');
     $('#app-shell').classList.toggle('is-hidden', name !== 'app');
     if (name === 'app') triggerWorkspaceMotion('workspace-entrance', '#app-shell');
     if (name !== 'app') $('#modal-root').innerHTML = '';
@@ -132,15 +135,104 @@
     nav.innerHTML = (ROLE_VIEWS[state.user.role] || []).map((item) => `<button type="button" class="nav-item ${item.id === state.view ? 'is-active' : ''}" data-view="${item.id}"><span class="nav-icon">${icon(item.icon)}</span><span>${item.label}</span></button>`).join('');
   }
 
+  function renderAvatar(element, photoDataUrl) {
+    if (!element) return;
+    element.replaceChildren();
+    if (photoDataUrl) {
+      const image = document.createElement('img');
+      image.className = 'avatar-image';
+      image.alt = '';
+      image.src = photoDataUrl;
+      image.addEventListener('error', () => {
+        if (image.parentElement === element) renderAvatar(element, null);
+      }, { once: true });
+      element.append(image);
+      return;
+    }
+    element.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M4.5 20c.7-3.7 3.2-5.7 7.5-5.7s6.8 2 7.5 5.7" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>';
+  }
+
   function renderUser() {
     const name = state.user.full_name;
     const role = ROLE_LABELS[state.user.role] || state.user.role;
     $('#user-name').textContent = name;
     $('#user-role').textContent = role;
-    $('#user-avatar').textContent = initials(name);
+    renderAvatar($('#user-avatar'), state.user.profile_photo_data_url);
     if ($('#topbar-name')) $('#topbar-name').textContent = name;
     if ($('#topbar-role')) $('#topbar-role').textContent = role;
-    if ($('#topbar-avatar')) $('#topbar-avatar').textContent = initials(name);
+    renderAvatar($('#topbar-avatar'), state.user.profile_photo_data_url);
+  }
+
+  function rememberedAccounts() {
+    try {
+      const accounts = JSON.parse(window.localStorage.getItem(ACCOUNTS_STORAGE_KEY) || '[]');
+      return Array.isArray(accounts)
+        ? accounts.filter((account) => account && Number.isInteger(account.id) && account.username && account.full_name)
+        : [];
+    } catch {
+      return [];
+    }
+  }
+  function rememberAccount(user) {
+    const accounts = rememberedAccounts().filter((account) => account.id !== user.id);
+    accounts.unshift({ id: user.id, username: user.username, full_name: user.full_name });
+    try {
+      window.localStorage.setItem(ACCOUNTS_STORAGE_KEY, JSON.stringify(accounts.slice(0, 10)));
+    } catch {
+      showToast('This browser could not save account switching details.', 'warning');
+    }
+  }
+  function renderAccountMenu() {
+    const accountsRoot = $('#account-menu-accounts');
+    if (!accountsRoot) return;
+    const otherAccounts = rememberedAccounts().filter((account) => account.id !== state.user?.id);
+    accountsRoot.innerHTML = otherAccounts.length
+      ? otherAccounts.map((account) => `<button class="account-menu-account" type="button" data-switch-account="${account.id}"><strong>${escapeHtml(account.full_name)}</strong><small>${escapeHtml(account.username)}</small></button>`).join('')
+      : '<p class="account-menu-empty">No other accounts remembered on this device.</p>';
+  }
+  function closeAccountMenu(returnFocus = false) {
+    $('#account-menu')?.classList.add('is-hidden');
+    $('#topbar-profile')?.setAttribute('aria-expanded', 'false');
+    if (returnFocus) $('#topbar-profile')?.focus();
+  }
+  function openLoginScreen() {
+    $('#login-title').textContent = 'Step into the clear view.';
+    $('#login-copy').textContent = 'Sign in to the workspace built for sales, office, warehouse, and business signal.';
+    $('#login-username').value = '';
+    $('#login-password').value = '';
+    $('#login-error').textContent = '';
+    $('#cancel-account-login').classList.toggle('is-hidden', !state.user);
+    closeAccountMenu();
+    showScreen('login');
+    $('#login-username').focus();
+  }
+  function openAccountLogin(username, mode) {
+    $('#login-title').textContent = mode === 'switch' ? 'Switch account' : 'Add account';
+    $('#login-copy').textContent = mode === 'switch'
+      ? `Sign in as ${username} to switch accounts.`
+      : 'Sign in to add another existing account to this device.';
+    $('#login-username').value = username;
+    $('#login-password').value = '';
+    $('#login-error').textContent = '';
+    $('#cancel-account-login').classList.toggle('is-hidden', !state.user);
+    if (state.sse) { state.sse.close(); state.sse = null; }
+    closeAccountMenu();
+    showScreen('login');
+    (username ? $('#login-password') : $('#login-username')).focus();
+  }
+  async function cancelAccountLogin() {
+    if (!state.user) { openLoginScreen(); return; }
+    $('#login-password').value = '';
+    $('#login-error').textContent = '';
+    $('#login-title').textContent = 'Step into the clear view.';
+    $('#login-copy').textContent = 'Sign in to the workspace built for sales, office, warehouse, and business signal.';
+    $('#cancel-account-login').classList.add('is-hidden');
+    showScreen('app');
+    renderUser();
+    renderNav();
+    loadNotifications();
+    connectSse();
+    await renderView();
   }
 
   function defaultView() { return state.user.role === 'MANAGER' ? 'manager' : state.user.role === 'ADMIN' ? 'admin' : ROLE_VIEWS[state.user.role]?.[0]?.id || 'agent'; }
@@ -177,7 +269,7 @@
   function renderNotificationCenter() {
     const center = $('#notification-center'); const badge = $('#notification-badge'); if (!center || !badge) return;
     const unread = state.notifications.filter((item) => item.unread).length; badge.textContent = unread > 99 ? '+99' : unread; badge.classList.toggle('is-hidden', unread === 0);
-    center.innerHTML = `<div class="notification-head"><strong>Notifications</strong><div class="inline-actions"><button class="button button-ghost button-compact" type="button" data-mark-all-read="true">Mark read</button><button class="button button-ghost button-compact" type="button" data-clear-notifications="true">Clear</button></div></div><div class="notification-list">${state.notifications.length ? state.notifications.slice(0, 30).map((item) => `<div class="notification-item ${item.unread ? 'unread' : ''}"><span class="status-dot" aria-hidden="true"></span><div class="notification-item-main"><button class="notification-main" type="button" data-notification-id="${item.id}"><p>${escapeHtml(item.title)}</p><small>${escapeHtml(item.body)} · ${dateTime(item.createdAt)}</small></button>${item.eventName === 'notice.sent' ? `<button class="button button-ghost button-compact notification-report" type="button" data-notification-report="${item.id}">Report</button>` : ''}</div><button type="button" data-dismiss-notification="${item.id}" aria-label="Dismiss notification">×</button></div>`).join('') : '<div class="notification-empty">You are all caught up.</div>'}</div>`;
+    center.innerHTML = `<div class="notification-head"><strong>Notifications</strong><div class="inline-actions"><button class="button button-ghost button-compact" type="button" data-mark-all-read="true">Mark read</button><button class="button button-ghost button-compact" type="button" data-clear-notifications="true">Clear</button></div><button class="button button-ghost button-compact notification-close" type="button" data-close-notifications="true" aria-label="Close notifications" title="Close notifications">×</button></div><div class="notification-list">${state.notifications.length ? state.notifications.slice(0, 30).map((item) => `<div class="notification-item ${item.unread ? 'unread' : ''}"><span class="status-dot" aria-hidden="true"></span><div class="notification-item-main"><button class="notification-main" type="button" data-notification-id="${item.id}"><p>${escapeHtml(item.title)}</p><small>${escapeHtml(item.body)} · ${dateTime(item.createdAt)}</small></button>${item.eventName === 'notice.sent' ? `<button class="button button-ghost button-compact notification-report" type="button" data-notification-report="${item.id}">Report</button>` : ''}</div><button type="button" data-dismiss-notification="${item.id}" aria-label="Dismiss notification">×</button></div>`).join('') : '<div class="notification-empty">You are all caught up.</div>'}</div>`;
   }
   function connectSse() {
     if (state.sse) state.sse.close();
@@ -193,11 +285,58 @@
     if (!username || !password) { $('#login-error').textContent = 'Enter your username and password to continue.'; return; }
     button?.classList.add('is-loading');
     if (button) { button.disabled = true; button.innerHTML = '<span class="spinner" aria-hidden="true"></span> Signing in…'; }
-    try { const result = await api('/auth/login', { method: 'POST', body: { username, password } }); state.user = result.value; state.view = defaultView(); state.viewHistory = []; state.orderItems = []; state.selectedProduct = null; updateBackButton(); showScreen('app'); renderUser(); renderNav(); loadNotifications(); connectSse(); await renderView(); }
+    try {
+      const result = await api('/auth/login', { method: 'POST', body: { username, password } });
+      state.user = result.value;
+      rememberAccount(state.user);
+      state.view = defaultView();
+      state.viewHistory = [];
+      state.orderItems = [];
+      state.selectedProduct = null;
+      state.cachedProducts = [];
+      state.cachedCustomers = [];
+      state.feedbackCases = [];
+      state.liveEvents = [];
+      state.returnOrder = null;
+      $('#cancel-account-login').classList.add('is-hidden');
+      $('#login-title').textContent = 'Step into the clear view.';
+      $('#login-copy').textContent = 'Sign in to the workspace built for sales, office, warehouse, and business signal.';
+      closeAccountMenu();
+      updateBackButton();
+      showScreen('app');
+      renderUser();
+      renderNav();
+      loadNotifications();
+      connectSse();
+      await renderView();
+    }
     catch (error) { $('#login-error').textContent = error.message; }
     finally { if (button) { button.disabled = false; button.classList.remove('is-loading'); button.innerHTML = 'Sign in <span aria-hidden="true">→</span>'; } }
   }
-  async function signOut() { try { await api('/auth/logout', { method: 'POST' }); } catch {} state.user = null; state.view = null; state.viewHistory = []; updateBackButton(); if (state.sse) state.sse.close(); closeModal(); closeNotificationCenter(); showScreen('landing'); }
+  async function submitSignup(fullName, username, password) {
+    const error = $('#signup-error');
+    const status = $('#signup-status');
+    const button = $('#signup-submit');
+    error.textContent = '';
+    status.textContent = '';
+    if (!fullName || !username || !password) { error.textContent = 'Enter your name, username, and password to request access.'; return; }
+    if (password.length < 8) { error.textContent = 'Use a password with at least 8 characters.'; return; }
+    button.disabled = true;
+    button.classList.add('is-loading');
+    button.innerHTML = '<span class="spinner" aria-hidden="true"></span> Submitting…';
+    try {
+      const result = await api('/auth/signup', { method: 'POST', body: { full_name: fullName, username, password } });
+      status.textContent = `${result.value.message}. An Admin must approve your account before you can sign in.`;
+      $('#signup-form').reset();
+    } catch (signupError) {
+      error.textContent = signupError.message;
+    } finally {
+      button.disabled = false;
+      button.classList.remove('is-loading');
+      button.innerHTML = 'Request access <span aria-hidden="true">→</span>';
+    }
+  }
+  async function signOut() { try { await api('/auth/logout', { method: 'POST' }); } catch {} closeAccountMenu(); state.user = null; state.view = null; state.viewHistory = []; updateBackButton(); if (state.sse) state.sse.close(); closeModal(); closeNotificationCenter(); showScreen('landing'); }
 
   function shell(title, kicker, copy, content, action = '') { return `<div class="page-intro"><div><p class="page-kicker">${escapeHtml(kicker)}</p><h1>${escapeHtml(title)}</h1><p>${escapeHtml(copy)}</p></div>${action}</div>${content}`; }
   async function renderView(silent = false) {
@@ -216,8 +355,8 @@
     } catch (error) { root.innerHTML = `<div class="page-intro"><div><p class="page-kicker">Workspace error</p><h1>Couldn’t load this view.</h1><p>${escapeHtml(error.message)}</p></div><button class="button button-secondary" data-refresh-view="true">Try again</button></div>`; if (!silent) showToast(error.message, 'error'); }
   }
 
-  function customerOptions(customers) { return `<option value="">Select a customer</option>${customers.map((customer) => `<option value="${customer.id}" ${state.orderCustomerId === customer.id ? 'selected' : ''}>${escapeHtml(customer.name)}${customer.customer_type ? ` · ${escapeHtml(customer.customer_type)}` : ''}${customer.email ? ` · ${escapeHtml(customer.email)}` : ' · Email needed'}</option>`).join('')}`; }
-  function customerEmailCueText(customer) { return customer?.email ? `Receipt ready · ${customer.email}` : customer ? 'Email required before submit. Update this account or create a new customer.' : 'Select a customer to prepare the receipt.'; }
+  function customerOptions(customers) { return `<option value="">Select a customer</option>${customers.map((customer) => { const eligible = Boolean(customer.email && customer.email.trim()); return `<option value="${customer.id}" ${eligible ? '' : 'disabled'} ${state.orderCustomerId === customer.id ? 'selected' : ''}>${escapeHtml(customer.name)}${customer.customer_type ? ` · ${escapeHtml(customer.customer_type)}` : ''}${eligible ? ` · ${escapeHtml(customer.email)}` : ' · Unavailable: email required'}</option>`; }).join('')}`; }
+  function customerEmailCueText(customer) { return customer?.email ? `Receipt ready · ${customer.email}` : customer ? 'Unavailable: this account needs an email. Ask Office to update it or create a customer with an email.' : 'Choose an active customer with an email. Accounts without one are unavailable for new orders.'; }
   function selectedProductMarkup(product) { return product ? `<div class="selected-product">${productThumb(product, true)}<div class="selected-product-copy"><strong>${escapeHtml(product.name)}</strong><span>${escapeHtml(product.sku)} · ${number(product.available)} available · ${money(product.unit_price_cents)}</span></div><button class="button button-ghost button-compact" type="button" data-open-product-picker="true">Change</button></div>` : '<button class="selected-product" id="selected-product" type="button" data-open-product-picker="true"><span class="product-art">+</span><span class="selected-product-copy"><strong>Choose a product</strong><span>Browse the catalog with availability and unit details.</span></span></button>'; }
   async function renderAgent(root) {
     setBreadcrumb('Order desk');
@@ -237,62 +376,328 @@
   function renderCart(products) { const container = $('#cart-lines'); if (!container) return; if (!state.orderItems.length) { container.innerHTML = '<div class="empty-state"><strong>Your order is empty</strong>Add a product to start the order.</div>'; $('#order-total').textContent = '₱0'; return; } container.innerHTML = `<div class="table-wrap"><table><thead><tr><th>Product</th><th>Qty</th><th class="text-right">Line total</th><th></th></tr></thead><tbody>${state.orderItems.map((item, index) => `<tr><td class="strong-cell">${escapeHtml(item.name)}<span class="sub-cell">${number(item.available)} available</span></td><td>${item.qty}</td><td class="text-right">${money(item.qty * item.unit_price_cents)}</td><td class="text-right"><button type="button" class="icon-button" data-remove-line="${index}" aria-label="Remove ${escapeHtml(item.name)}">×</button></td></tr>`).join('')}</tbody></table></div>`; $('#order-total').textContent = money(state.orderItems.reduce((sum, item) => sum + item.qty * item.unit_price_cents, 0)); }
 
   function orderTable(orders = [], showCancel = false) { if (!orders.length) return '<div class="empty-state"><strong>No orders found</strong>Orders will appear here as teams move them forward.</div>'; return `<table><thead><tr><th>Order</th><th>Customer</th><th>Status</th><th>Total</th><th>Submitted</th>${showCancel ? '<th></th>' : ''}</tr></thead><tbody>${orders.map((order) => `<tr data-order-detail="${order.id}"><td class="strong-cell">${escapeHtml(order.order_no)}<span class="sub-cell">#${order.id}${order.agent_name ? ` · ${escapeHtml(order.agent_name)}` : ''}</span></td><td>${escapeHtml(order.customer_name || order.customer?.name)}</td><td>${statusBadge(order.status)}</td><td>${money(order.total_cents)}</td><td>${dateTime(order.submitted_at)}</td>${showCancel ? `<td class="text-right">${['APPROVED', 'PENDING_APPROVAL', 'ON_HOLD'].includes(order.status) ? `<button class="button button-danger button-compact" data-cancel-order="${order.id}" type="button">Cancel</button>` : ''}</td>` : ''}</tr>`).join('')}</tbody></table>`; }
-  async function renderOrders(root) { setBreadcrumb(state.user.role === 'AGENT' ? 'My orders' : 'Orders'); const orders = await api('/orders?limit=100'); const allOrders = orders.value; root.innerHTML = shell(state.user.role === 'AGENT' ? 'My orders' : 'Orders', 'Order management / lifecycle', 'Searchable order history with status, customer, value, and detail context.', `<section class="panel"><div class="panel-head"><div><h2 class="panel-title">${state.user.role === 'AGENT' ? 'My submitted orders' : 'All orders'}</h2><p id="orders-count" class="panel-subtitle">${number(allOrders.length)} orders in the current view.</p></div><div class="toolbar-actions"><button class="button button-secondary button-compact" data-view="agent" type="button">Create order</button></div></div><div class="toolbar orders-filter-bar"><input id="orders-filter-search" class="search-input" type="search" placeholder="Search order number or customer" aria-label="Search orders"><select id="orders-filter-status" aria-label="Filter by order status"><option value="">All statuses</option>${['SUBMITTED', 'PENDING_APPROVAL', 'ON_HOLD', 'APPROVED', 'REJECTED', 'CANCELLED', 'DISPATCHED', 'FULFILLED'].map((status) => `<option value="${status}">${statusLabel(status)}</option>`).join('')}</select><button id="orders-filter-clear" class="button button-ghost button-compact" type="button">Clear filters</button></div><div id="orders-table" class="orders-table-wrap">${orderTable(allOrders, state.user.role === 'AGENT')}</div></section>`); const refresh = () => { const query = $('#orders-filter-search').value.trim().toLowerCase(); const status = $('#orders-filter-status').value; const filtered = allOrders.filter((order) => (!status || order.status === status) && (!query || `${order.order_no} ${order.customer_name || ''}`.toLowerCase().includes(query))); $('#orders-count').textContent = `${number(filtered.length)} of ${number(allOrders.length)} orders shown`; $('#orders-table').innerHTML = orderTable(filtered, state.user.role === 'AGENT'); }; $('#orders-filter-search').addEventListener('input', refresh); $('#orders-filter-status').addEventListener('change', refresh); $('#orders-filter-clear').addEventListener('click', () => { $('#orders-filter-search').value = ''; $('#orders-filter-status').value = ''; refresh(); }); }
+  const ORDER_STATUS_FILTERS = ['SUBMITTED', 'PENDING_APPROVAL', 'ON_HOLD', 'APPROVED', 'PICKING', 'FULFILLED', 'PARTIALLY_RETURNED', 'RETURNED', 'CANCELLED', 'REJECTED'];
+  async function renderOrders(root) {
+    setBreadcrumb(state.user.role === 'AGENT' ? 'My orders' : 'Orders');
+    const orders = await api('/orders?limit=100');
+    const allOrders = orders.value;
+    const canCancelOrders = ['AGENT', 'OFFICE', 'MANAGER', 'ADMIN'].includes(state.user.role);
+    root.innerHTML = shell(state.user.role === 'AGENT' ? 'My orders' : 'Orders', 'Order management / lifecycle', 'Searchable order history with status, customer, value, and detail context.', `
+      <section class="panel">
+        <div class="panel-head">
+          <div>
+            <h2 class="panel-title">${state.user.role === 'AGENT' ? 'My submitted orders' : 'All orders'}</h2>
+            <p id="orders-count" class="panel-subtitle">${number(allOrders.length)} orders in the current view.</p>
+          </div>
+          <div class="toolbar-actions">${canAccessView('agent') ? '<button class="button button-secondary button-compact" data-view="agent" type="button">Create order</button>' : ''}</div>
+        </div>
+        <div class="toolbar orders-filter-bar">
+          <input id="orders-filter-search" class="search-input" type="search" placeholder="Search order number or customer" aria-label="Search orders">
+          <select id="orders-filter-status" aria-label="Filter by order status">
+            <option value="">All statuses</option>
+            ${ORDER_STATUS_FILTERS.map((status) => `<option value="${status}">${statusLabel(status)}</option>`).join('')}
+          </select>
+          <button id="orders-filter-clear" class="button button-ghost button-compact" type="button">Clear filters</button>
+        </div>
+        <div id="orders-table" class="orders-table-wrap">${orderTable(allOrders, canCancelOrders)}</div>
+      </section>`);
+    const refresh = () => {
+      const query = $('#orders-filter-search').value.trim().toLowerCase();
+      const status = $('#orders-filter-status').value;
+      const filtered = allOrders.filter((order) => {
+        const customer = order.customer_name || order.customer?.name || '';
+        const matchesSearch = !query || `${order.order_no || ''} ${customer}`.toLowerCase().includes(query);
+        return (!status || order.status === status) && matchesSearch;
+      });
+      $('#orders-count').textContent = `${number(filtered.length)} of ${number(allOrders.length)} orders shown`;
+      $('#orders-table').innerHTML = filtered.length || (!query && !status)
+        ? orderTable(filtered, canCancelOrders)
+        : '<div class="empty-state"><strong>No orders match these filters</strong>Adjust the search or status, or clear the filters to see all orders.</div>';
+    };
+    $('#orders-filter-search').addEventListener('input', refresh);
+    $('#orders-filter-status').addEventListener('change', refresh);
+    $('#orders-filter-clear').addEventListener('click', () => {
+      $('#orders-filter-search').value = '';
+      $('#orders-filter-status').value = '';
+      refresh();
+    });
+  }
 
   async function renderCustomers(root) { setBreadcrumb('Customers'); const customers = await api('/customers?limit=100'); state.cachedCustomers = customers.value; const canEditCustomer = ['OFFICE', 'ADMIN'].includes(state.user.role); root.innerHTML = shell('Customer directory', 'Sales / customer relationships', 'Keep customer identity flexible as the business grows beyond the demo accounts.', `<section class="panel"><div class="panel-head"><div><h2 class="panel-title">Customers</h2><p class="panel-subtitle">${number(customers.value.length)} active accounts.</p></div><button class="button button-primary button-compact" data-open-customer-modal="true">+ Add customer</button></div><div class="orders-table-wrap"><table><thead><tr><th>Customer</th><th>Email</th><th>Type</th><th>Contact</th><th>Address</th><th></th></tr></thead><tbody>${customers.value.map((customer) => `<tr><td class="strong-cell">${escapeHtml(customer.name)}<span class="sub-cell">#${customer.id}</span></td><td class="${customer.email ? '' : 'customer-email-missing'}">${escapeHtml(customer.email || 'Email needed')}</td><td>${escapeHtml(customer.customer_type || '—')}</td><td>${escapeHtml(customer.contact_no || '—')}</td><td>${escapeHtml(customer.address || '—')}</td><td class="text-right"><button class="button button-secondary button-compact" data-customer-detail="${customer.id}" type="button">View</button>${canEditCustomer ? ` <button class="button button-ghost button-compact" data-edit-customer="${customer.id}" type="button">Edit</button>` : ''}</td></tr>`).join('')}</tbody></table></div></section>`); }
 
-  async function renderProducts(root) { setBreadcrumb(state.view === 'inventory' ? 'Inventory' : 'Product catalog'); const response = await api('/products?limit=100'); const products = response.value; state.cachedProducts = products; root.innerHTML = shell(state.view === 'inventory' ? 'Inventory signal' : 'Product catalog', state.view === 'inventory' ? 'Warehouse / stock context' : 'Catalog / availability', 'Browse products with availability, reserved stock, reorder levels, and pricing before the next handoff.', `<div class="toolbar product-toolbar"><div class="toolbar-actions product-search-action"><input class="search-input" id="product-search" type="search" placeholder="Search products or SKU" aria-label="Search products"></div><div class="toolbar-actions product-toolbar-actions"><span class="status-badge">${number(products.length)} products</span><button class="button button-secondary button-compact" data-view="agent" type="button">Build an order</button></div></div><div id="product-grid" class="product-grid">${products.map(productCard).join('')}</div>`); $('#product-search').addEventListener('input', (event) => { const query = event.target.value.toLowerCase(); $('#product-grid').innerHTML = products.filter((product) => `${product.name} ${product.sku} ${product.category}`.toLowerCase().includes(query)).map(productCard).join('') || '<div class="empty-state"><strong>No matching products</strong>Try a different name, SKU, or category.</div>'; }); }
-  function productCard(product) { return `<article class="product-card" data-product-detail="${product.id}">${productThumb(product)}<h3>${escapeHtml(product.name)}</h3><p>${escapeHtml(product.sku)} · ${escapeHtml(product.unit)} · ${escapeHtml(product.category || 'Uncategorized')}</p><div class="product-card-footer"><span class="product-price">${money(product.unit_price_cents)}</span><span class="status-badge ${product.is_below_reorder ? 'status-on_hold' : 'status-approved'}">${number(product.available)} available</span></div></article>`; }
+  async function renderProducts(root) { setBreadcrumb(state.view === 'inventory' ? 'Inventory' : 'Product catalog'); const response = await api('/products?limit=100'); const products = response.value; state.cachedProducts = products; root.innerHTML = shell(state.view === 'inventory' ? 'Inventory signal' : 'Product catalog', state.view === 'inventory' ? 'Warehouse / stock context' : 'Catalog / availability', 'Browse products with availability, reserved stock, reorder levels, and pricing before the next handoff.', `<div class="toolbar product-toolbar"><div class="toolbar-actions product-search-action"><input class="search-input" id="product-search" type="search" placeholder="Search products or SKU" aria-label="Search products"></div><div class="toolbar-actions product-toolbar-actions"><span class="status-badge">${number(products.length)} products</span>${canAccessView('agent') ? `<button class="button button-secondary button-compact" data-view="agent" type="button">Build an order</button>` : ''}</div></div><div id="product-grid" class="product-grid">${products.map(productCard).join('')}</div>`); $('#product-search').addEventListener('input', (event) => { const query = event.target.value.toLowerCase(); $('#product-grid').innerHTML = products.filter((product) => `${product.name} ${product.sku} ${product.category}`.toLowerCase().includes(query)).map(productCard).join('') || '<div class="empty-state"><strong>No matching products</strong>Try a different name, SKU, or category.</div>'; }); }
+  function productCard(product) { return `<article class="product-card" data-product-detail="${product.id}">${productThumb(product)}<h3>${escapeHtml(product.name)}</h3><p>${escapeHtml(product.sku)} · ${escapeHtml(product.unit)} · ${escapeHtml(product.category || 'Uncategorized')}</p><div class="product-card-footer"><span class="product-price">${money(product.unit_price_cents)}</span><span class="status-badge ${product.is_below_reorder ? 'status-low_stock' : 'status-approved'}">${number(product.available)} available</span></div></article>`; }
 
-  async function renderApprovals(root) { setBreadcrumb('Approval queue'); const approvals = await api('/approvals?status=PENDING'); root.innerHTML = shell('Approval queue', 'Office / exception triage', 'Decide with customer, value, aging, and reservation context instead of a browser prompt.', `<section class="panel"><div class="panel-head"><div><h2 class="panel-title">Pending decisions</h2><p class="panel-subtitle">${number(approvals.value.length)} orders need a decision. Reservation remains active while held.</p></div><span class="status-badge status-pending_approval">Triage first</span></div>${approvals.value.length ? `<div class="table-wrap"><table><thead><tr><th>Order</th><th>Customer</th><th>Reason</th><th>Age</th><th>Value</th><th>Actions</th></tr></thead><tbody>${approvals.value.map((approval) => `<tr data-order-detail="${approval.order_id}"><td class="strong-cell">${escapeHtml(approval.order_no)}<span class="sub-cell">#${approval.order_id}</span></td><td>${escapeHtml(approval.customer_name)}</td><td>${approval.reasons.map((reason) => `<span class="status-badge">${escapeHtml(statusLabel(reason))}</span>`).join(' ')}</td><td class="${approval.is_aging ? 'low-stock' : ''}">${approval.age_hours}h</td><td>${money(approval.total_cents)}</td><td><div class="inline-actions"><button class="button button-success button-compact" data-approval-action="approve" data-approval-id="${approval.id}" type="button">Approve</button><button class="button button-warning button-compact" data-approval-action="hold" data-approval-id="${approval.id}" type="button">Hold</button><button class="button button-danger button-compact" data-approval-action="reject" data-approval-id="${approval.id}" type="button">Reject</button></div></td></tr>`).join('')}</tbody></table></div>` : '<div class="panel-body"><div class="empty-state"><strong>Queue clear</strong>No pending approvals need your attention.</div></div>'}</section>`); }
+  async function renderApprovals(root) { setBreadcrumb('Approval queue'); const approvals = await api('/approvals?status=PENDING'); root.innerHTML = shell('Approval queue', 'Office / exception triage', 'Decide with customer, value, aging, and reservation context instead of a browser prompt.', `<section class="panel"><div class="panel-head"><div><h2 class="panel-title">Pending decisions</h2><p class="panel-subtitle">${number(approvals.value.length)} orders need a decision. Reservation remains active while held.</p></div><span class="status-badge status-pending_approval">Triage first</span></div>${approvals.value.length ? `<div class="table-wrap"><table><thead><tr><th>Order</th><th>Customer</th><th>Reason</th><th>Age</th><th>Value</th><th>Actions</th></tr></thead><tbody>${approvals.value.map((approval) => `<tr data-order-detail="${approval.order_id}"><td class="strong-cell">${escapeHtml(approval.order_no)}<span class="sub-cell">#${approval.order_id}</span></td><td>${escapeHtml(approval.customer_name)}</td><td>${approval.reasons.map((reason) => statusBadge(reason)).join(' ')}</td><td class="${approval.is_aging ? 'low-stock' : ''}">${approval.age_hours}h</td><td>${money(approval.total_cents)}</td><td><div class="inline-actions"><button class="button button-success button-compact" data-approval-action="approve" data-approval-id="${approval.id}" type="button">Approve</button><button class="button button-warning button-compact" data-approval-action="hold" data-approval-id="${approval.id}" type="button">Hold</button><button class="button button-danger button-compact" data-approval-action="reject" data-approval-id="${approval.id}" type="button">Reject</button></div></td></tr>`).join('')}</tbody></table></div>` : '<div class="panel-body"><div class="empty-state"><strong>Queue clear</strong>No pending approvals need your attention.</div></div>'}</section>`); }
 
-  function boardColumn(title, status, lists) { const visible = lists.slice(0, 6); const more = lists.length - visible.length; return `<div class="board-column"><div class="board-column-head"><span>${title}</span><span>${number(lists.length)}</span></div>${visible.length ? visible.map((list) => `<div class="board-card"><strong>${escapeHtml(list.order_no)}</strong><span>${escapeHtml(list.customer_name)} · ${statusBadge(list.status)}</span>${list.status === 'GENERATED' ? `<button class="button button-secondary button-compact" data-pack-list="${list.id}" type="button">Mark packed</button>` : ''}${list.status === 'PACKED' ? `<button class="button button-primary button-compact" data-dispatch-order="${list.order_id}" type="button">Dispatch order</button>` : ''}<button class="button button-ghost button-compact" data-order-detail="${list.order_id}" type="button">View order</button></div>`).join('') : '<div class="empty-state">Nothing here.</div>'}${more > 0 ? '<button class="board-more" type="button" data-view="orders">See more</button>' : ''}</div>`; }
+  const PICK_LIST_PAGE_SIZE = 6;
+  const PICK_LIST_FETCH_SIZE = 100;
+  const PICK_LIST_COLUMNS = [
+    { title: 'To pick', status: 'GENERATED' },
+    { title: 'Packed', status: 'PACKED' },
+    { title: 'Dispatched', status: 'DISPATCHED' },
+  ];
+
+  function canOperateFulfillment() { return ['WAREHOUSE', 'ADMIN'].includes(state.user?.role); }
+
+  function fetchPickListPage(status, page = 1, limit = PICK_LIST_PAGE_SIZE) {
+    return api(`/pick-lists?status=${status}&limit=${limit}&page=${page}`);
+  }
+
+  function pickListCard(list, status) {
+    const canOperate = canOperateFulfillment();
+    const pack = canOperate && status === 'GENERATED'
+      ? `<button class="button button-secondary button-compact" data-pack-list="${list.id}" type="button">Mark packed</button>` : '';
+    const dispatch = canOperate && status === 'PACKED'
+      ? `<button class="button button-primary button-compact" data-dispatch-order="${list.order_id}" type="button">Dispatch order</button>` : '';
+    return `<div class="board-card" data-pick-list-id="${list.id}"><strong>${escapeHtml(list.order_no)}</strong><span>${escapeHtml(list.customer_name)} · ${statusBadge(list.status)}</span>${pack}${dispatch}<button class="button button-ghost button-compact" data-order-detail="${list.order_id}" type="button">View order</button></div>`;
+  }
+
+  function boardColumn({ title, status }, { value: lists, meta: { total } }) {
+    const cards = lists.map((list) => pickListCard(list, status)).join('');
+    const remaining = total - lists.length;
+    const disclosureId = `pick-list-expanded-${status.toLowerCase()}`;
+    const more = remaining > 0
+      ? `<div class="pick-list-expanded" id="${disclosureId}" hidden></div><button class="board-more" type="button" data-pick-list-expand data-pick-list-remaining="${remaining}" aria-controls="${disclosureId}" aria-expanded="false" aria-label="Show all ${number(total)} ${title} pick lists">See more (${number(remaining)})</button>` : '';
+    return `<div class="board-column" data-pick-list-column="${status}"><div class="board-column-head"><span>${title}</span><span>${number(total)}</span></div><div class="pick-list-cards">${cards || '<div class="empty-state">Nothing here.</div>'}</div>${more}</div>`;
+  }
+
+  async function togglePickListExpansion(button) {
+    const column = button.closest('[data-pick-list-column]');
+    const status = column?.dataset.pickListColumn;
+    const expanded = column?.querySelector('.pick-list-expanded');
+    if (!column || !expanded || !status || state.view !== 'warehouse') return;
+
+    if (button.getAttribute('aria-expanded') === 'true') {
+      expanded.hidden = true;
+      button.setAttribute('aria-expanded', 'false');
+      button.textContent = `See more (${number(button.dataset.pickListRemaining)})`;
+      return;
+    }
+
+    if (expanded.dataset.loaded !== 'true') {
+      button.disabled = true;
+      button.textContent = 'Loading all pick lists…';
+      const visibleIds = new Set($$('.board-card[data-pick-list-id]', column).map((card) => card.dataset.pickListId));
+      const allLists = [];
+      let page = 1;
+      let result;
+      try {
+        do {
+          result = await fetchPickListPage(status, page, PICK_LIST_FETCH_SIZE);
+          allLists.push(...result.value);
+          page += 1;
+        } while (allLists.length < result.meta.total && result.value.length > 0);
+        if (!column.isConnected) return;
+        expanded.innerHTML = allLists
+          .filter((list) => !visibleIds.has(String(list.id)))
+          .map((list) => pickListCard(list, status))
+          .join('');
+        expanded.dataset.loaded = 'true';
+      } catch (error) {
+        if (column.isConnected) showToast(error.message, 'error');
+        return;
+      } finally {
+        button.disabled = false;
+      }
+    }
+
+    if (!column.isConnected) return;
+    expanded.hidden = false;
+    button.setAttribute('aria-expanded', 'true');
+    button.textContent = 'Show less';
+  }
+
   function feedbackBoardColumn(cases) { const visible = cases.slice(0, 6); const more = cases.length - visible.length; return `<div class="board-column"><div class="board-column-head"><span>Issues / returns</span><span>${number(cases.length)}</span></div>${visible.length ? visible.map((item) => `<div class="board-card" data-feedback-detail="${item.id}"><strong>${escapeHtml(statusLabel(item.case_type))}</strong><span>${escapeHtml(item.customer_name || 'No customer')} · ${statusBadge(item.status)}</span><span class="sub-cell">${escapeHtml(item.description)}</span></div>`).join('') : '<div class="empty-state">Nothing here.</div>'}${more > 0 ? '<button class="board-more" type="button" data-view="feedback">See more</button>' : ''}</div>`; }
-  async function renderWarehouse(root) { setBreadcrumb('Fulfillment board'); const [lists, cases] = await Promise.all([api('/pick-lists?limit=100'), api('/feedback-cases?limit=8')]); state.feedbackCases = cases.value; const generated = lists.value.filter((list) => list.status === 'GENERATED'); const packed = lists.value.filter((list) => list.status === 'PACKED'); const dispatched = lists.value.filter((list) => list.status === 'DISPATCHED'); root.innerHTML = shell('Fulfillment board', 'Warehouse / pick, pack, dispatch', 'Move approved reservations through the floor while keeping returns and product issues visible.', `<div class="grid grid-4"><article class="metric-card" data-view="warehouse"><span class="metric-label">To pick</span><strong class="metric-value">${number(generated.length)}</strong><span class="metric-foot">Generated pick lists</span></article><article class="metric-card"><span class="metric-label">Packed</span><strong class="metric-value">${number(packed.length)}</strong><span class="metric-foot">Ready to dispatch</span></article><article class="metric-card"><span class="metric-label">Dispatched</span><strong class="metric-value">${number(dispatched.length)}</strong><span class="metric-foot">Pick lists completed</span></article><article class="metric-card" data-view="feedback"><span class="metric-label">Open issues</span><strong class="metric-value">${number(cases.value.filter((item) => ['OPEN', 'IN_PROGRESS'].includes(item.status)).length)}</strong><span class="metric-foot">Customer and product cases</span></article></div><section class="panel" style="margin-top:16px"><div class="panel-head"><div><h2 class="panel-title">Warehouse flow</h2><p class="panel-subtitle">Use the order detail drawer when the handoff needs more context.</p></div><span class="status-badge">${number(lists.value.length)} total lists</span></div><div class="panel-body"><div class="board">${boardColumn('To pick', 'GENERATED', generated)}${boardColumn('Packed', 'PACKED', packed)}${boardColumn('Dispatched', 'DISPATCHED', dispatched)}${feedbackBoardColumn(cases.value)}</div></div></section><div class="grid grid-2" style="margin-top:16px"><section class="panel"><div class="panel-head"><div><h2 class="panel-title">Record a return</h2><p class="panel-subtitle">Restock only lines marked safe to return.</p></div><span class="status-badge">M5</span></div><div class="panel-body"><form id="return-lookup" class="toolbar" novalidate><input id="return-order-id" class="search-field" type="number" min="1" placeholder="Order ID"><button class="button button-secondary" type="submit">Load fulfilled order</button></form><div id="return-builder"><div class="notice">Enter a fulfilled order ID to review returnable lines.</div></div></div></section><section class="panel"><div class="panel-head"><div><h2 class="panel-title">Product issues</h2><p class="panel-subtitle">Complaints become traceable cases instead of unexplained alerts.</p></div><button class="button button-primary button-compact" data-open-feedback-modal="true">+ New issue</button></div><div class="panel-body">${feedbackList(cases.value.slice(0, 5))}</div></section></div>`); $('#return-lookup').addEventListener('submit', async (event) => { event.preventDefault(); await loadReturnOrder($('#return-order-id').value); }); }
+  async function fetchApprovedOrders() {
+    const orders = [];
+    let page = 1;
+    let result;
+    do {
+      result = await api(`/orders?status=APPROVED&limit=${PICK_LIST_FETCH_SIZE}&page=${page}`);
+      orders.push(...result.value);
+      page += 1;
+    } while (orders.length < result.meta.total && result.value.length > 0);
+    return orders;
+  }
+  function readyForPickingColumn(orders) {
+    const cards = orders.map((order) => `<div class="board-card"><strong>${escapeHtml(order.order_no)}</strong><span>${escapeHtml(order.customer_name)} · ${statusBadge(order.status)}</span>${canOperateFulfillment() ? `<button class="button button-secondary button-compact" data-generate-pick-list="${order.id}" type="button">Generate pick list</button>` : ''}<button class="button button-ghost button-compact" data-order-detail="${order.id}" type="button">View order</button></div>`).join('');
+    return `<div class="board-column"><div class="board-column-head"><span>Ready for picking</span><span>${number(orders.length)}</span></div>${cards || '<div class="empty-state">No approved orders are waiting for a pick list.</div>'}</div>`;
+  }
+  async function renderWarehouse(root) {
+    setBreadcrumb('Fulfillment board');
+    const [cases, readyOrders, ...pages] = await Promise.all([
+      api('/feedback-cases?limit=8'),
+      fetchApprovedOrders(),
+      ...PICK_LIST_COLUMNS.map(({ status }) => fetchPickListPage(status)),
+    ]);
+    state.feedbackCases = cases.value;
+    const [generated, packed, dispatched] = pages;
+    const totalLists = pages.reduce((total, result) => total + result.meta.total, 0);
+    root.innerHTML = shell('Fulfillment board', 'Warehouse / pick, pack, dispatch', 'Move approved reservations through the floor while keeping returns and product issues visible.', `<div class="grid grid-4"><article class="metric-card" data-view="warehouse"><span class="metric-label">To pick</span><strong class="metric-value">${number(generated.meta.total)}</strong><span class="metric-foot">Generated pick lists</span></article><article class="metric-card"><span class="metric-label">Packed</span><strong class="metric-value">${number(packed.meta.total)}</strong><span class="metric-foot">Ready to dispatch</span></article><article class="metric-card"><span class="metric-label">Dispatched</span><strong class="metric-value">${number(dispatched.meta.total)}</strong><span class="metric-foot">Pick lists completed</span></article><article class="metric-card" data-view="feedback"><span class="metric-label">Open issues</span><strong class="metric-value">${number(cases.value.filter((item) => ['OPEN', 'IN_PROGRESS'].includes(item.status)).length)}</strong><span class="metric-foot">Customer and product cases</span></article></div><section class="panel" style="margin-top:16px"><div class="panel-head"><div><h2 class="panel-title">Warehouse flow</h2><p class="panel-subtitle">Use the order detail drawer when the handoff needs more context.</p></div><span class="status-badge">${number(totalLists)} total lists</span></div><div class="panel-body"><div class="board">${readyForPickingColumn(readyOrders)}${PICK_LIST_COLUMNS.map((column, index) => boardColumn(column, pages[index])).join('')}${feedbackBoardColumn(cases.value)}</div></div></section><div class="grid grid-2" style="margin-top:16px">${canOperateFulfillment() ? `<section class="panel"><div class="panel-head"><div><h2 class="panel-title">Record a return</h2><p class="panel-subtitle">Restock only lines marked safe to return.</p></div><span class="status-badge">M5</span></div><div class="panel-body"><form id="return-lookup" class="toolbar" novalidate><input id="return-order-id" class="search-field" type="number" min="1" placeholder="Order ID" aria-label="Fulfilled order ID"><button class="button button-secondary" type="submit">Load fulfilled order</button></form><div id="return-builder"><div class="notice">Enter a fulfilled order ID to review returnable lines.</div></div></div></section>` : ''}<section class="panel"><div class="panel-head"><div><h2 class="panel-title">Product issues</h2><p class="panel-subtitle">Complaints become traceable cases instead of unexplained alerts.</p></div><button class="button button-primary button-compact" data-open-feedback-modal="true">+ New issue</button></div><div class="panel-body">${feedbackList(cases.value.slice(0, 5))}</div></section></div>`);
+    $('#return-lookup')?.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      await loadReturnOrder($('#return-order-id').value);
+    });
+  }
 
   async function renderReturns(root) { setBreadcrumb('Returns desk'); root.innerHTML = shell('Returns desk', 'Warehouse / reverse logistics', 'Review fulfilled orders, record returned quantities, and decide which items are safe to restock.', `<section class="panel returns-panel"><div class="panel-head"><div><h2 class="panel-title">Record a return</h2><p class="panel-subtitle">Only fulfilled orders can receive returns. Restock is opt-in per line.</p></div><span class="status-badge">M5</span></div><div class="panel-body"><form id="return-lookup" class="toolbar" novalidate><input id="return-order-id" class="search-field" type="number" min="1" placeholder="Enter order ID" aria-label="Fulfilled order ID"><button class="button button-secondary" type="submit">Load fulfilled order</button></form><div id="return-builder"><div class="notice">Start with a fulfilled order ID to review its returnable lines.</div></div></div></section>`); $('#return-lookup').addEventListener('submit', async (event) => { event.preventDefault(); await loadReturnOrder($('#return-order-id').value); }); }
-  function feedbackList(cases) { if (!cases?.length) return '<div class="empty-state"><strong>No issues reported</strong>New complaints, damaged goods, and discrepancies will appear here.</div>'; return `<div class="actions-list">${cases.map((item) => `<div class="action-row" data-feedback-detail="${item.id}"><span class="action-rank">!</span><div class="action-copy"><strong>${escapeHtml(item.description)}</strong><span>${escapeHtml(item.customer_name || 'No customer')} · ${escapeHtml(statusLabel(item.case_type))}</span></div><span class="severity severity-${item.priority.toLowerCase()}">${escapeHtml(statusLabel(item.priority))}</span></div>`).join('')}</div>`; }
-  async function renderFeedback(root) { setBreadcrumb('Issues & feedback'); const cases = await api('/feedback-cases?limit=100'); state.feedbackCases = cases.value; root.innerHTML = shell('Issues & feedback', 'Operations / case handling', 'Give complaints, damaged goods, wrong items, and discrepancies an owner and a next action.', `<section class="panel"><div class="panel-head"><div><h2 class="panel-title">Case queue</h2><p class="panel-subtitle">${number(cases.value.length)} recorded cases, sorted by urgency.</p></div><button class="button button-primary button-compact" data-open-feedback-modal="true">+ New case</button></div>${cases.value.length ? `<div class="orders-table-wrap"><table><thead><tr><th>Case</th><th>Customer</th><th>Order</th><th>Product</th><th>Priority</th><th>Status</th><th>Owner</th></tr></thead><tbody>${cases.value.map((item) => `<tr data-feedback-detail="${item.id}"><td class="strong-cell">${escapeHtml(statusLabel(item.case_type))}<span class="sub-cell">${escapeHtml(item.description)}</span></td><td>${escapeHtml(item.customer_name || '—')}</td><td>${escapeHtml(item.order_no || '—')}</td><td>${escapeHtml(item.product_name || '—')}</td><td><span class="severity severity-${item.priority.toLowerCase()}">${escapeHtml(statusLabel(item.priority))}</span></td><td>${statusBadge(item.status)}</td><td>${escapeHtml(item.assignee_name || 'Unassigned')}</td></tr>`).join('')}</tbody></table></div>` : '<div class="panel-body"><div class="empty-state"><strong>No cases yet</strong>Use this queue when a customer complaint or product issue needs ownership.</div></div>'}</section>`); }
+  function feedbackList(cases) { if (!cases?.length) return '<div class="empty-state"><strong>No issues reported</strong>New complaints, damaged goods, and discrepancies will appear here.</div>'; return `<div class="actions-list">${cases.map((item) => `<div class="action-row" data-feedback-detail="${item.id}"><span class="action-rank severity-${item.priority.toLowerCase()}">!</span><div class="action-copy"><strong>${escapeHtml(item.description)}</strong><span>${escapeHtml(item.customer_name || 'No customer')} · ${escapeHtml(statusLabel(item.case_type))} · ${statusBadge(item.status)}</span></div><span class="severity severity-${item.priority.toLowerCase()}">${escapeHtml(statusLabel(item.priority))}</span></div>`).join('')}</div>`; }
+  function feedbackCasesTable(cases, emptyTitle, emptyMessage) { if (!cases.length) return `<div class="panel-body"><div class="empty-state"><strong>${escapeHtml(emptyTitle)}</strong>${escapeHtml(emptyMessage)}</div></div>`; return `<div class="orders-table-wrap"><table><thead><tr><th>Case</th><th>Customer</th><th>Order</th><th>Product</th><th>Priority</th><th>Status</th><th>Owner</th></tr></thead><tbody>${cases.map((item) => `<tr data-feedback-detail="${item.id}"><td class="strong-cell">${escapeHtml(statusLabel(item.case_type))}<span class="sub-cell">${escapeHtml(item.description)}</span></td><td>${escapeHtml(item.customer_name || '—')}</td><td>${escapeHtml(item.order_no || '—')}</td><td>${escapeHtml(item.product_name || '—')}</td><td><span class="severity severity-${item.priority.toLowerCase()}">${escapeHtml(statusLabel(item.priority))}</span></td><td>${statusBadge(item.status)}</td><td>${escapeHtml(item.assignee_name || 'Unassigned')}</td></tr>`).join('')}</tbody></table></div>`; }
+  async function renderFeedback(root) {
+    setBreadcrumb('Issues & feedback');
+    const [openCases, historyCases] = await Promise.all([
+      api('/feedback-cases?status=OPEN%2CIN_PROGRESS&limit=100'),
+      api('/feedback-cases?status=RESOLVED%2CCLOSED&limit=100'),
+    ]);
+    state.feedbackCases = [...openCases.value, ...historyCases.value];
+    root.innerHTML = shell('Issues & feedback', 'Operations / case handling', 'Give complaints, damaged goods, wrong items, and discrepancies an owner and a next action.', `
+      <section class="panel">
+        <div class="panel-head"><div><h2 class="panel-title">Open queue</h2><p class="panel-subtitle">${number(openCases.meta.total)} open or in-progress cases, sorted by urgency.</p></div><button class="button button-primary button-compact" data-open-feedback-modal="true">+ New case</button></div>
+        ${feedbackCasesTable(openCases.value, 'No open issues', 'New complaints, damaged goods, and discrepancies will appear here.')}
+      </section>
+      <section class="panel" style="margin-top:16px">
+        <div class="panel-head"><div><h2 class="panel-title">Issue history</h2><p class="panel-subtitle">${number(historyCases.meta.total)} resolved or closed cases.</p></div></div>
+        ${feedbackCasesTable(historyCases.value, 'No issue history', 'Resolved and closed cases will remain available here.')}
+      </section>`);
+  }
 
   async function loadReturnOrder(orderId) { if (!orderId) return showToast('Enter an order ID first.', 'error'); try { const result = await api(`/orders/${Number(orderId)}`); if (!['FULFILLED', 'PARTIALLY_RETURNED'].includes(result.value.status)) throw new Error('Only fulfilled orders can receive returns.'); state.returnOrder = result.value; $('#return-builder').innerHTML = `<form id="return-form" data-return-order="${result.value.id}" novalidate><div class="notice"><strong>${escapeHtml(result.value.order_no)}</strong> · ${escapeHtml(result.value.customer.name)} · ${statusBadge(result.value.status)}</div><div class="orders-table-wrap" style="margin-top:12px"><table><thead><tr><th>Product</th><th>Dispatched</th><th>Return qty</th><th>Reason</th><th>Restock?</th></tr></thead><tbody>${result.value.items.map((item) => `<tr><td class="strong-cell">${escapeHtml(item.name)}<span class="sub-cell">line #${item.id}</span></td><td>${item.qty}</td><td><input aria-label="Return quantity for ${escapeHtml(item.name)}" data-return-qty="${item.id}" type="number" min="0" max="${item.qty}" value="0" style="width:82px"></td><td><select data-return-reason="${item.id}" aria-label="Return reason for ${escapeHtml(item.name)}"><option value="DAMAGED">Damaged</option><option value="EXPIRED">Expired</option><option value="WRONG_ITEM">Wrong item</option><option value="CUSTOMER_REFUSED">Customer refused</option><option value="OVERDELIVERED">Over-delivered</option><option value="OTHER">Other</option></select></td><td><input data-return-restock="${item.id}" type="checkbox" aria-label="Restock ${escapeHtml(item.name)}"></td></tr>`).join('')}</tbody></table></div><p id="return-error" class="form-error" role="alert"></p><button class="button button-primary button-block" type="submit">Record return</button></form>`; } catch (error) { showToast(error.message, 'error'); } }
   async function submitReturn(event) { event.preventDefault(); const order = state.returnOrder; const items = order.items.map((item) => ({ order_item_id: item.id, qty: Number($(`[data-return-qty="${item.id}"]`).value), reason_code: $(`[data-return-reason="${item.id}"]`).value, is_restockable: $(`[data-return-restock="${item.id}"]`).checked })).filter((item) => item.qty > 0); if (!items.length) { $('#return-error').textContent = 'Add at least one returned unit.'; return; } try { await api(`/orders/${order.id}/returns`, { method: 'POST', headers: { 'Idempotency-Key': crypto.randomUUID() }, body: { note: 'Recorded in operations console', items } }); showToast('Return recorded and stock updated where restockable.', 'success'); await renderView(); } catch (error) { $('#return-error').textContent = error.message; } }
 
-  function actionsList(actions) { if (!actions.length) return '<div class="empty-state"><strong>No urgent actions</strong>The operation is steady right now.</div>'; return `<div class="actions-list">${actions.slice(0, 8).map((action) => `<div class="action-row" data-view="${action.type.includes('APPROVAL') ? 'approvals' : action.type.includes('STOCK') ? 'products' : 'orders'}"><span class="action-rank">${action.rank}</span><div class="action-copy"><strong>${escapeHtml(action.title)}</strong><span>${escapeHtml(action.detail)} · ${escapeHtml(statusLabel(action.type))}</span></div><span class="severity severity-${action.severity.toLowerCase()}">${escapeHtml(statusLabel(action.severity))}</span></div>`).join('')}</div>`; }
-  function alertsList(alerts) { if (!alerts.length) return '<div class="empty-state"><strong>No active alerts</strong>No low-stock or aging-approval alerts are active.</div>'; return `<div class="actions-list">${alerts.slice(0, 8).map((alert) => `<div class="action-row" data-view="${alert.entity_type === 'PRODUCT' ? 'products' : alert.entity_type === 'ORDER' ? 'orders' : 'approvals'}"><span class="action-rank">!</span><div class="action-copy"><strong>${escapeHtml(alert.message)}</strong><span>${escapeHtml(statusLabel(alert.type))} · ${escapeHtml(statusLabel(alert.entity_type))} #${alert.entity_id}</span></div><span class="severity severity-${alert.severity.toLowerCase()}">${escapeHtml(statusLabel(alert.severity))}</span></div>`).join('')}</div>`; }
+  function actionsList(actions) { if (!actions.length) return '<div class="empty-state"><strong>No urgent actions</strong>The operation is steady right now.</div>'; return `<div class="actions-list">${actions.slice(0, 8).map((action) => `<div class="action-row" data-view="${action.type.includes('APPROVAL') ? 'approvals' : action.type.includes('STOCK') ? 'products' : 'orders'}"><span class="action-rank severity-${action.severity.toLowerCase()}">${action.rank}</span><div class="action-copy"><strong>${escapeHtml(action.title)}</strong><span>${escapeHtml(action.detail)} · ${escapeHtml(statusLabel(action.type))}</span></div><span class="severity severity-${action.severity.toLowerCase()}">${escapeHtml(statusLabel(action.severity))}</span></div>`).join('')}</div>`; }
+  function alertsList(alerts) { if (!alerts.length) return '<div class="empty-state"><strong>No active alerts</strong>No low-stock or aging-approval alerts are active.</div>'; return `<div class="actions-list">${alerts.slice(0, 8).map((alert) => `<div class="action-row" data-view="${alert.entity_type === 'PRODUCT' ? 'products' : alert.entity_type === 'ORDER' ? 'orders' : 'approvals'}"><span class="action-rank severity-${alert.severity.toLowerCase()}">!</span><div class="action-copy"><strong>${escapeHtml(alert.message)}</strong><span>${escapeHtml(statusLabel(alert.type))} · ${escapeHtml(statusLabel(alert.entity_type))} #${alert.entity_id}</span></div><span class="severity severity-${alert.severity.toLowerCase()}">${escapeHtml(statusLabel(alert.severity))}</span></div>`).join('')}</div>`; }
   function moversTable(rows) { if (!rows?.length) return '<div class="empty-state">No dispatched sales in the selected window.</div>'; return `<table><thead><tr><th>Product</th><th>Units</th><th>Revenue</th><th>Avg / day</th></tr></thead><tbody>${rows.map((row) => `<tr data-product-detail="${row.product_id}"><td class="strong-cell product-table-cell">${productThumb(row, true)}<span>${escapeHtml(row.name)}</span></td><td>${number(row.units)}</td><td>${money(row.revenue_cents)}</td><td>${row.avg_daily_units}</td></tr>`).join('')}</tbody></table>`; }
-  async function renderManager(root) { setBreadcrumb(state.view === 'office-analytics' ? 'Analytics' : 'Command center'); const [overview, movers, trend, abc, actions, alerts, feedback] = await Promise.all([api('/analytics/overview'), api('/analytics/movers?limit=5'), api('/analytics/sales-trend?granularity=day'), api('/analytics/abc'), api('/actions'), api('/alerts'), api('/feedback-cases?limit=5')]); state.feedbackCases = feedback.value; const o = overview.value; root.innerHTML = shell(state.view === 'office-analytics' ? 'Operational analytics' : 'Command center', 'Business signal / decision support', 'Prioritized action first, then the context needed to understand demand, stock risk, and fulfillment health.', `<div class="grid grid-4"><article class="metric-card accent" data-view="orders"><span class="metric-label">Period revenue</span><strong class="metric-value">${money(o.revenue_cents.value)}</strong><span class="metric-foot ${o.revenue_cents.change_pct >= 0 ? 'positive' : 'negative'}">${o.revenue_cents.change_pct >= 0 ? '↑' : '↓'} ${Math.abs(o.revenue_cents.change_pct)}% vs previous period</span></article><article class="metric-card" data-view="orders"><span class="metric-label">Orders in period</span><strong class="metric-value">${number(o.orders_period)}</strong><span class="metric-foot">${number(o.orders_today)} dispatched today</span></article><article class="metric-card" data-view="approvals"><span class="metric-label">Pending approvals</span><strong class="metric-value">${number(o.pending_approvals)}</strong><span class="metric-foot ${o.aging_approvals ? 'negative' : ''}">${number(o.aging_approvals)} aging decision${o.aging_approvals === 1 ? '' : 's'}</span></article><article class="metric-card" data-view="products"><span class="metric-label">Lost demand</span><strong class="metric-value">${money(o.unmet_demand_value_cents.value)}</strong><span class="metric-foot">${number(o.low_stock_products)} products below reorder</span></article></div><div class="grid grid-2" style="margin-top:16px"><section class="panel"><div class="panel-head"><div><h2 class="panel-title">Sales trend</h2><p class="panel-subtitle">Net dispatched revenue / last 30 days</p></div><span class="caption">${dateOnly(trend.value.period.from)} — ${dateOnly(trend.value.period.to)}</span></div><div class="panel-body"><div class="chart-wrap"><canvas id="sales-chart" aria-label="Sales trend chart"></canvas></div><p class="sub-cell">Use the chart as a trend signal; exact values remain available in the table and tooltip.</p></div></section><section class="panel"><div class="panel-head"><div><h2 class="panel-title">ABC / Pareto</h2><p class="panel-subtitle">Revenue concentration by product</p></div><span class="caption">A ${abc.meta?.a_cutoff_pct || 80}%</span></div><div class="panel-body"><div class="chart-wrap"><canvas id="abc-chart" aria-label="ABC Pareto chart"></canvas></div></div></section></div><div class="grid grid-2" style="margin-top:16px"><section class="panel"><div class="panel-head"><div><h2 class="panel-title">Today's actions</h2><p class="panel-subtitle">Ranked by severity and value at stake.</p></div><span class="status-badge">${number(actions.value.length)} signals</span></div><div class="panel-body">${actionsList(actions.value)}</div></section><section class="panel"><div class="panel-head"><div><h2 class="panel-title">Live alerts</h2><p class="panel-subtitle">Computed from current stock and approval state.</p></div><span class="status-badge">${number(alerts.value.length)} active</span></div><div class="panel-body">${alertsList(alerts.value)}</div></section></div><div class="grid grid-2" style="margin-top:16px"><section class="panel"><div class="panel-head"><div><h2 class="panel-title">Fast movers</h2><p class="panel-subtitle">Click a product for stock context.</p></div></div><div class="table-wrap">${moversTable(movers.value.fast)}</div></section><section class="panel"><div class="panel-head"><div><h2 class="panel-title">Open issues</h2><p class="panel-subtitle">The operational story behind complaints and discrepancies.</p></div><button class="button button-secondary button-compact" data-view="feedback" type="button">Open queue</button></div><div class="panel-body">${feedbackList(feedback.value)}</div></section></div>`); renderCharts(trend.value, abc); }
+  async function renderManager(root) {
+    setBreadcrumb(state.view === 'office-analytics' ? 'Analytics' : 'Command center');
+    const [overview, movers, trend, abc, actions, alerts, feedback] = await Promise.all([
+      api('/analytics/overview'),
+      api('/analytics/movers?limit=5'),
+      api('/analytics/sales-trend?granularity=day'),
+      api('/analytics/abc'),
+      api('/actions'),
+      api('/alerts'),
+      api('/feedback-cases?status=OPEN%2CIN_PROGRESS&limit=5'),
+    ]);
+    state.feedbackCases = feedback.value;
+    const o = overview.value;
+    root.innerHTML = shell(state.view === 'office-analytics' ? 'Operational analytics' : 'Command center', 'Business signal / decision support', 'Prioritized action first, then the context needed to understand demand, stock risk, and fulfillment health.', `<div class="grid grid-4"><article class="metric-card accent" data-view="orders"><span class="metric-label">Period revenue</span><strong class="metric-value">${money(o.revenue_cents.value)}</strong><span class="metric-foot ${o.revenue_cents.change_pct >= 0 ? 'positive' : 'negative'}">${o.revenue_cents.change_pct >= 0 ? '↑' : '↓'} ${Math.abs(o.revenue_cents.change_pct)}% vs previous period</span></article><article class="metric-card" data-view="orders"><span class="metric-label">Orders in period</span><strong class="metric-value">${number(o.orders_period)}</strong><span class="metric-foot">${number(o.orders_today)} dispatched today</span></article><article class="metric-card" data-view="approvals"><span class="metric-label">Pending approvals</span><strong class="metric-value">${number(o.pending_approvals)}</strong><span class="metric-foot ${o.aging_approvals ? 'negative' : ''}">${number(o.aging_approvals)} aging decision${o.aging_approvals === 1 ? '' : 's'}</span></article><article class="metric-card" data-view="products"><span class="metric-label">Lost demand</span><strong class="metric-value">${money(o.unmet_demand_value_cents.value)}</strong><span class="metric-foot">${number(o.low_stock_products)} products below reorder</span></article></div><div class="grid grid-2" style="margin-top:16px"><section class="panel"><div class="panel-head"><div><h2 class="panel-title">Sales trend</h2><p class="panel-subtitle">Net dispatched revenue / last 30 days</p></div><span class="caption">${dateOnly(trend.value.period.from)} — ${dateOnly(trend.value.period.to)}</span></div><div class="panel-body"><div class="chart-wrap"><canvas id="sales-chart" aria-label="Sales trend chart"></canvas></div><p class="sub-cell">Use the chart as a trend signal; exact values remain available in the table and tooltip.</p></div></section><section class="panel"><div class="panel-head"><div><h2 class="panel-title">ABC / Pareto</h2><p class="panel-subtitle">Revenue concentration by product</p></div><span class="caption">A ${abc.meta?.a_cutoff_pct || 80}%</span></div><div class="panel-body"><div class="chart-wrap"><canvas id="abc-chart" aria-label="ABC Pareto chart"></canvas></div></div></section></div><div class="grid grid-2" style="margin-top:16px"><section class="panel"><div class="panel-head"><div><h2 class="panel-title">Today's actions</h2><p class="panel-subtitle">Ranked by severity and value at stake.</p></div><span class="status-badge">${number(actions.value.length)} signals</span></div><div class="panel-body">${actionsList(actions.value)}</div></section><section class="panel"><div class="panel-head"><div><h2 class="panel-title">Live alerts</h2><p class="panel-subtitle">Computed from current stock and approval state.</p></div><span class="status-badge">${number(alerts.value.length)} active</span></div><div class="panel-body">${alertsList(alerts.value)}</div></section></div><div class="grid grid-2" style="margin-top:16px"><section class="panel"><div class="panel-head"><div><h2 class="panel-title">Fast movers</h2><p class="panel-subtitle">Click a product for stock context.</p></div></div><div class="table-wrap">${moversTable(movers.value.fast)}</div></section><section class="panel"><div class="panel-head"><div><h2 class="panel-title">Open issues</h2><p class="panel-subtitle">Open and in-progress complaints, damaged goods, and discrepancies.</p></div><button class="button button-secondary button-compact" data-view="feedback" type="button">Open queue</button></div><div class="panel-body">${feedbackList(feedback.value)}</div></section></div>`); renderCharts(trend.value, abc); }
   function renderCharts(trend, abcResponse) { if (!window.Chart) return; const muted = '#8caabd'; const grid = 'rgba(139, 185, 217, .14)'; const salesCanvas = $('#sales-chart'); const abcCanvas = $('#abc-chart'); if (salesCanvas) state.charts.push(new Chart(salesCanvas, { type: 'line', data: { labels: trend.rows.map((row) => row.date.slice(5)), datasets: [{ label: 'Revenue', data: trend.rows.map((row) => row.revenue_cents / 100), borderColor: '#8bb9d9', backgroundColor: 'rgba(139,185,217,.13)', fill: true, tension: .35, pointRadius: 2 }] }, options: chartOptions('PHP ', muted, grid) })); if (abcCanvas) state.charts.push(new Chart(abcCanvas, { type: 'doughnut', data: { labels: abcResponse.value.slice(0, 5).map((row) => row.name), datasets: [{ data: abcResponse.value.slice(0, 5).map((row) => row.revenue_cents), backgroundColor: ['#db2526', '#8bb9d9', '#a7d8f2', '#1c4c70', '#143d61'], borderColor: '#08233d', borderWidth: 3 }] }, options: { ...chartOptions('', muted, grid), cutout: '68%', plugins: { legend: { position: 'bottom', labels: { color: muted, boxWidth: 10, padding: 14, font: { size: 10 } } }, tooltip: { callbacks: { label: (context) => `${context.label}: ${money(context.raw)}` } } } } })); }
   function chartOptions(prefix, muted, grid) { return { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: { backgroundColor: '#0d2e4d', borderColor: '#8bb9d9', borderWidth: 1, titleColor: '#f4f9ff', bodyColor: '#c2d4e1', callbacks: { label: (context) => `${prefix}${number(Math.round(context.raw))}` } } }, scales: { x: { grid: { color: grid }, ticks: { color: muted, maxTicksLimit: 8, font: { size: 10 } } }, y: { grid: { color: grid }, ticks: { color: muted, font: { size: 10 }, callback: (value) => `${prefix}${number(value)}` } } } }; }
   function destroyCharts() { state.charts.forEach((chart) => chart.destroy()); state.charts = []; }
 
-  async function renderAdmin(root) { setBreadcrumb('Admin console'); const [users, products, audit, feedback, health] = await Promise.all([api('/users?limit=100'), api('/products?limit=100'), api('/audit-log?limit=8'), api('/feedback-cases?limit=5'), api('/health')]); const inactiveProducts = products.value.filter((product) => !product.is_active); root.innerHTML = shell('Admin console', 'Governance / system health', 'Keep identities, catalog visibility, audit history, and operational health coherent without reaching into stock directly.', `<div class="grid grid-4"><article class="metric-card"><span class="metric-label">Users</span><strong class="metric-value">${number(users.value.length)}</strong><span class="metric-foot">Role-managed access</span></article><article class="metric-card"><span class="metric-label">Inactive products</span><strong class="metric-value">${number(inactiveProducts.length)}</strong><span class="metric-foot">Catalog review queue</span></article><article class="metric-card"><span class="metric-label">Open cases</span><strong class="metric-value">${number(feedback.value.filter((item) => ['OPEN', 'IN_PROGRESS'].includes(item.status)).length)}</strong><span class="metric-foot">Feedback and discrepancies</span></article><article class="metric-card accent"><span class="metric-label">API status</span><strong class="metric-value">${escapeHtml(health.value.status.toUpperCase())}</strong><span class="metric-foot">Database connection healthy</span></article></div><div class="grid grid-2" style="margin-top:16px"><section class="panel"><div class="panel-head"><div><h2 class="panel-title">Users & roles</h2><p class="panel-subtitle">Access is enforced by the API.</p></div><button class="button button-primary button-compact" type="button" data-open-add-user="true">Add user</button></div><div class="table-wrap"><table><thead><tr><th>User</th><th>Role</th><th>Status</th></tr></thead><tbody>${users.value.map((user) => `<tr><td class="strong-cell">${escapeHtml(user.full_name)}<span class="sub-cell">${escapeHtml(user.username)}</span></td><td>${escapeHtml(user.role)}</td><td>${user.is_active ? '<span class="status-badge status-approved">Active</span>' : '<span class="status-badge status-cancelled">Disabled</span>'}</td></tr>`).join('')}</tbody></table></div></section><section class="panel"><div class="panel-head"><div><h2 class="panel-title">Catalog visibility</h2><p class="panel-subtitle">Manage catalog records without bypassing M2.</p></div><div class="toolbar-actions"><button class="button button-secondary button-compact" data-view="products" type="button">Open catalog</button><button class="button button-primary button-compact" data-open-product-modal="true" type="button">+ Add product</button></div></div><div class="table-wrap"><table><thead><tr><th>Product</th><th>Available</th><th>Status</th></tr></thead><tbody>${products.value.slice(0, 8).map((product) => `<tr data-product-detail="${product.id}"><td class="strong-cell">${escapeHtml(product.name)}<span class="sub-cell">${escapeHtml(product.sku)}</span></td><td>${number(product.available)}</td><td>${product.is_active ? '<span class="status-badge status-approved">Active</span>' : '<span class="status-badge status-cancelled">Inactive</span>'}</td></tr>`).join('') || '<tr><td colspan="3">No products in catalog.</td></tr>'}</tbody></table></div></section></div><section class="panel" style="margin-top:16px"><div class="panel-head"><div><h2 class="panel-title">Recent audit trail</h2><p class="panel-subtitle">Who / when / what, captured by the backend.</p></div><span class="status-badge">${number(audit.value.length)} recent</span></div><div class="table-wrap"><table><thead><tr><th>Action</th><th>Entity</th><th>Actor</th><th>When</th></tr></thead><tbody>${audit.value.map((row) => `<tr><td class="strong-cell">${escapeHtml(row.action)}</td><td>${escapeHtml(row.entity_type)} #${row.entity_id || '—'}</td><td>${row.actor_user_id || 'System'}</td><td>${dateTime(row.created_at)}</td></tr>`).join('')}</tbody></table></div></section>`); }
+  async function renderAdmin(root) {
+    setBreadcrumb('Admin console');
+    const [users, signupRequests, products, audit, feedback, health] = await Promise.all([
+      api('/users?limit=100'),
+      api('/signup-requests?status=PENDING&limit=100'),
+      api('/products?limit=100'),
+      api('/audit-log?limit=8'),
+      api('/feedback-cases?limit=5'),
+      api('/health'),
+    ]);
+    const inactiveProducts = products.value.filter((product) => !product.is_active);
+    const signupRows = signupRequests.value.length
+      ? signupRequests.value.map((request) => `<tr>
+          <td class="strong-cell">${escapeHtml(request.full_name)}<span class="sub-cell">${escapeHtml(request.username)}</span></td>
+          <td>${dateTime(request.created_at)}</td>
+          <td><select data-signup-role="${request.id}" aria-label="Assign role to ${escapeHtml(request.full_name)}"><option value="">Select a role</option>${roleOptionsMarkup()}</select></td>
+          <td><div class="inline-actions"><button class="button button-success button-compact" type="button" data-approve-signup="${request.id}">Approve</button><button class="button button-danger button-compact" type="button" data-decline-signup="${request.id}" data-applicant="${escapeHtml(request.full_name)}">Decline</button></div></td>
+        </tr>`).join('')
+      : '<tr><td colspan="4">No sign-up requests are waiting for review.</td></tr>';
+    const auditRows = audit.value.map((row) => `<tr><td class="strong-cell">${escapeHtml(row.action)}</td><td>${escapeHtml(row.entity_type)} #${row.entity_id || '—'}</td><td>${row.actor_user_id || 'System'}</td><td>${dateTime(row.created_at)}</td></tr>`).join('');
+    const productRows = products.value.slice(0, 8).map((product) => `<tr data-product-detail="${product.id}"><td class="strong-cell">${escapeHtml(product.name)}<span class="sub-cell">${escapeHtml(product.sku)}</span></td><td>${number(product.available)}</td><td>${product.is_active ? '<span class="status-badge status-active">Active</span>' : '<span class="status-badge status-inactive">Inactive</span>'}</td></tr>`).join('') || '<tr><td colspan="3">No products in catalog.</td></tr>';
+    const userRows = users.value.map((user) => `<tr><td class="strong-cell">${escapeHtml(user.full_name)}<span class="sub-cell">${escapeHtml(user.username)}</span></td><td>${escapeHtml(user.role)}</td><td>${user.is_active ? '<span class="status-badge status-active">Active</span>' : '<span class="status-badge status-disabled">Disabled</span>'}</td><td><div class="inline-actions"><button class="button button-secondary button-compact" type="button" data-edit-user="${user.id}" data-user-name="${escapeHtml(user.full_name)}" data-user-role="${escapeHtml(user.role)}">Edit</button><button class="button ${user.is_active ? 'button-danger' : 'button-secondary'} button-compact" type="button" data-toggle-user-active="${user.id}" data-next-active="${!user.is_active}" data-user-name="${escapeHtml(user.full_name)}">${user.is_active ? 'Disable access' : 'Enable access'}</button></div></td></tr>`).join('');
+    root.innerHTML = shell(
+      'Admin console',
+      'Governance / system health',
+      'Keep identities, catalog visibility, audit history, and operational health coherent without reaching into stock directly.',
+      `<div class="grid grid-4">
+        <article class="metric-card"><span class="metric-label">Users</span><strong class="metric-value">${number(users.value.length)}</strong><span class="metric-foot">Role-managed access</span></article>
+        <article class="metric-card"><span class="metric-label">Inactive products</span><strong class="metric-value">${number(inactiveProducts.length)}</strong><span class="metric-foot">Catalog review queue</span></article>
+        <article class="metric-card"><span class="metric-label">Open cases</span><strong class="metric-value">${number(feedback.value.filter((item) => ['OPEN', 'IN_PROGRESS'].includes(item.status)).length)}</strong><span class="metric-foot">Feedback and discrepancies</span></article>
+        <article class="metric-card accent"><span class="metric-label">API status</span><strong class="metric-value">${escapeHtml(health.value.status.toUpperCase())}</strong><span class="metric-foot">Database connection healthy</span></article>
+      </div>
+      <section class="panel" style="margin-top:16px">
+        <div class="panel-head"><div><h2 class="panel-title">Sign-up requests</h2><p class="panel-subtitle">Approval and role assignment take effect together.</p></div><span class="status-badge">${number(signupRequests.value.length)} pending</span></div>
+        <div class="table-wrap"><table><thead><tr><th>Applicant</th><th>Requested</th><th>Assign role</th><th>Review</th></tr></thead><tbody>${signupRows}</tbody></table></div>
+      </section>
+      <div class="grid grid-2" style="margin-top:16px">
+        <section class="panel"><div class="panel-head"><div><h2 class="panel-title">Users & roles</h2><p class="panel-subtitle">Edit profiles, roles, and workspace access.</p></div><div class="toolbar-actions"><span class="status-badge">${number(users.value.length)} users</span><button class="button button-primary button-compact" type="button" data-open-add-user="true">Add user</button></div></div><div class="table-wrap"><table><thead><tr><th>User</th><th>Role</th><th>Status</th><th>Actions</th></tr></thead><tbody>${userRows}</tbody></table></div></section>
+        <section class="panel"><div class="panel-head"><div><h2 class="panel-title">Catalog visibility</h2><p class="panel-subtitle">Manage catalog records without bypassing M2.</p></div><div class="toolbar-actions"><button class="button button-secondary button-compact" data-view="products" type="button">Open catalog</button><button class="button button-primary button-compact" data-open-product-modal="true" type="button">+ Add product</button></div></div><div class="table-wrap"><table><thead><tr><th>Product</th><th>Available</th><th>Status</th></tr></thead><tbody>${productRows}</tbody></table></div></section>
+      </div>
+      <section class="panel" style="margin-top:16px"><div class="panel-head"><div><h2 class="panel-title">Recent audit trail</h2><p class="panel-subtitle">Who / when / what, captured by the backend.</p></div><span class="status-badge">${number(audit.value.length)} recent</span></div><div class="table-wrap"><table><thead><tr><th>Action</th><th>Entity</th><th>Actor</th><th>When</th></tr></thead><tbody>${auditRows}</tbody></table></div></section>`,
+    );
+  }
 
-  function openModal(title, subtitle, body, actions = '', options = {}) { const modal = $('#modal-root'); modal.innerHTML = `<div class="modal-backdrop" data-close-modal="true"><section class="modal-card ${options.wide ? 'modal-wide' : ''}" role="dialog" aria-modal="true" aria-labelledby="modal-title"><div class="modal-head"><div><h2 id="modal-title">${escapeHtml(title)}</h2>${subtitle ? `<p>${escapeHtml(subtitle)}</p>` : ''}</div><button class="icon-button" type="button" data-close-modal="true" aria-label="Close dialog">×</button></div><div class="modal-body">${body}</div>${actions ? `<div class="modal-actions">${actions}</div>` : ''}</section></div>`; const focusable = modal.querySelector('[data-modal-autofocus]') || modal.querySelector('.modal-card button'); focusable?.focus(); }
+  function openSignupDeclineModal(id, applicant) {
+    openModal(
+      'Decline signup request?',
+      'This person will not be able to sign in with the requested account.',
+      `<p>Decline the access request from <strong>${escapeHtml(applicant)}</strong>?</p>`,
+      `<button class="button button-secondary" type="button" data-close-modal="true">Cancel</button><button class="button button-danger" type="button" data-confirm-decline-signup="${id}">Decline request</button>`,
+    );
+  }
+
+  function openUserEditModal(id, fullName, role) {
+    openModal(
+      'Edit user',
+      'Update the profile name or workspace role. Linked orders and audit history are retained.',
+      `<form id="user-edit-form" data-user-id="${id}" novalidate>
+        <div class="field"><label class="field-label" for="user-edit-name">Full name *</label><input id="user-edit-name" maxlength="150" required value="${escapeHtml(fullName)}" data-modal-autofocus></div>
+        <div class="field" style="margin-top:14px"><label class="field-label" for="user-edit-role">Role *</label><select id="user-edit-role" required>${roleOptionsMarkup(role)}</select></div>
+        <p id="user-edit-error" class="form-error" role="alert"></p>
+      </form>`,
+      '<button class="button button-secondary" type="button" data-close-modal="true">Cancel</button><button class="button button-primary" type="submit" form="user-edit-form">Save changes</button>',
+    );
+  }
 
   function openAddUserModal() {
-    const roles = Object.entries(ROLE_LABELS).map(([role, label]) => `<option value="${role}">${label}</option>`).join('');
-    openModal('Add user', '', `
-      <form id="add-user-form" class="form-grid">
-        <div class="field">
-          <label class="field-label" for="new-user-name">Full name</label>
-          <input id="new-user-name" name="full_name" required maxlength="150" data-modal-autofocus>
-        </div>
-        <div class="field">
-          <label class="field-label" for="new-user-username">Username</label>
-          <input id="new-user-username" name="username" required maxlength="100" autocomplete="off">
-        </div>
-        <div class="field">
-          <label class="field-label" for="new-user-role">Role</label>
-          <select id="new-user-role" name="role" required><option value="">Select role</option>${roles}</select>
-        </div>
-        <div class="field">
-          <label class="field-label" for="new-user-password">Password</label>
-          <input id="new-user-password" name="password" type="password" required minlength="8" maxlength="200" autocomplete="new-password">
-        </div>
+    openModal(
+      'Add user',
+      '',
+      `<form id="add-user-form" class="form-grid">
+        <div class="field"><label class="field-label" for="new-user-name">Full name</label><input id="new-user-name" name="full_name" required maxlength="150" data-modal-autofocus></div>
+        <div class="field"><label class="field-label" for="new-user-username">Username</label><input id="new-user-username" name="username" required maxlength="100" autocomplete="off"></div>
+        <div class="field"><label class="field-label" for="new-user-role">Role</label><select id="new-user-role" name="role" required><option value="">Select role</option>${roleOptionsMarkup()}</select></div>
+        <div class="field"><label class="field-label" for="new-user-password">Password</label><input id="new-user-password" name="password" type="password" required minlength="8" maxlength="200" autocomplete="new-password"></div>
         <p class="form-error field full" role="alert"></p>
       </form>`,
-    '<button class="button button-secondary" type="button" data-close-modal="true">Cancel</button><button class="button button-primary" type="submit" form="add-user-form">Create user</button>');
+      '<button class="button button-secondary" type="button" data-close-modal="true">Cancel</button><button class="button button-primary" type="submit" form="add-user-form">Create user</button>',
+    );
   }
+
+  function openProfilePhotoModal() {
+    openModal(
+      'Manage profile photo',
+      'Add or replace the photo used on your workspace avatar.',
+      `<div id="profile-photo-preview" class="avatar profile-photo-preview" aria-hidden="true"></div>
+        <form id="profile-photo-form" novalidate>
+          <div class="field">
+            <label class="field-label" for="profile-photo-file">Choose an image *</label>
+            <input id="profile-photo-file" type="file" accept="image/jpeg,image/png,image/webp" required data-modal-autofocus>
+            <p class="profile-photo-help">JPEG, PNG, or WebP. Maximum file size: 512 KB.</p>
+          </div>
+          <p id="profile-photo-error" class="form-error" role="alert"></p>
+        </form>`,
+      '<button class="button button-danger" type="button" data-remove-profile-photo="true">Remove photo</button><button class="button button-secondary" type="button" data-close-modal="true">Cancel</button><button class="button button-primary" type="submit" form="profile-photo-form">Save photo</button>',
+    );
+    renderAvatar($('#profile-photo-preview'), state.user.profile_photo_data_url);
+  }
+
+  function openUserActiveModal(id, fullName, isActive) {
+    const message = isActive
+      ? 'This account will regain workspace access with its current role.'
+      : 'This account will lose workspace access. Its orders and audit history will remain.';
+    openModal(
+      `${isActive ? 'Enable' : 'Disable'} user access?`,
+      message,
+      `<p>${isActive ? 'Restore' : 'Remove'} workspace access for <strong>${escapeHtml(fullName)}</strong>?</p>`,
+      `<button class="button button-secondary" type="button" data-close-modal="true">Cancel</button><button class="button ${isActive ? 'button-primary' : 'button-danger'}" type="button" data-confirm-user-active="${id}" data-next-active="${isActive}">${isActive ? 'Enable access' : 'Disable access'}</button>`,
+    );
+  }
+
+  function openModal(title, subtitle, body, actions = '', options = {}) { const modal = $('#modal-root'); modal.innerHTML = `<div class="modal-backdrop" data-close-modal="true"><section class="modal-card ${options.wide ? 'modal-wide' : ''}" role="dialog" aria-modal="true" aria-labelledby="modal-title"><div class="modal-head"><div><h2 id="modal-title">${escapeHtml(title)}</h2>${subtitle ? `<p>${escapeHtml(subtitle)}</p>` : ''}</div><button class="icon-button" type="button" data-close-modal="true" aria-label="Close dialog">×</button></div><div class="modal-body">${body}</div>${actions ? `<div class="modal-actions">${actions}</div>` : ''}</section></div>`; const focusable = modal.querySelector('[data-modal-autofocus]') || modal.querySelector('.modal-card button'); focusable?.focus(); }
   function closeModal() { $('#modal-root').innerHTML = ''; }
   function openProductPicker() { const products = state.cachedProducts.filter((product) => product.is_active); openModal('Choose a product', 'Search by product name, SKU, or category. Availability is derived from the stock ledger.', `<input id="product-picker-search" class="search-input" type="search" placeholder="Search catalog" aria-label="Search catalog"><div id="product-picker-grid" class="product-picker-grid" style="margin-top:14px">${products.map(productPickerCard).join('')}</div>`, '<button class="button button-secondary" type="button" data-close-modal="true">Cancel</button>', { wide: true }); }
   function productPickerCard(product) { return `<button class="product-picker-card" type="button" data-select-product="${product.id}">${productThumb(product)}<h3>${escapeHtml(product.name)}</h3><p>${escapeHtml(product.sku)} · ${number(product.available)} available</p><p class="product-price">${money(product.unit_price_cents)}</p></button>`; }
@@ -322,7 +727,7 @@
 
   function followUpReportMarkup(data) {
     const row = (label, value) => `<div class="report-field"><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`;
-    return `<div id="follow-up-report" class="follow-up-report"><div class="report-intro"><span class="eyebrow">ALPEN / FOLLOW-UP RECORD</span><strong>${escapeHtml(data.orderId)}</strong><span class="status-badge status-on_hold">${escapeHtml(data.resolutionStatus)}</span></div><dl class="report-grid">${row('Order ID', data.orderId)}${row('Originating department', data.originatingDepartment)}${row('Target department', data.targetDepartment)}${row('Delay reason', data.delayReason)}${row('Notice timestamp', dateTime(data.createdAt))}${row('Actions taken', data.actionsTaken)}${row('Resolution status', data.resolutionStatus)}</dl><div class="report-message"><span class="caption">Handoff message</span><p>${escapeHtml(data.message)}</p></div></div>`;
+    return `<div id="follow-up-report" class="follow-up-report"><div class="report-intro"><span class="eyebrow">ALPEN / FOLLOW-UP RECORD</span><strong>${escapeHtml(data.orderId)}</strong>${statusBadge(data.resolutionStatus)}</div><dl class="report-grid">${row('Order ID', data.orderId)}${row('Originating department', data.originatingDepartment)}${row('Target department', data.targetDepartment)}${row('Delay reason', data.delayReason)}${row('Notice timestamp', dateTime(data.createdAt))}${row('Actions taken', data.actionsTaken)}${row('Resolution status', data.resolutionStatus)}</dl><div class="report-message"><span class="caption">Handoff message</span><p>${escapeHtml(data.message)}</p></div></div>`;
   }
 
   function reportDocument(data) {
@@ -346,8 +751,7 @@
         if (submitter) submitter.disabled = true;
         form.querySelector('.form-error').textContent = '';
         try {
-          const body = Object.fromEntries(new FormData(form));
-          await api('/users', { method: 'POST', body });
+          await api('/users', { method: 'POST', body: Object.fromEntries(new FormData(form)) });
           closeModal();
           showToast('User created.', 'success');
           await renderView();
@@ -380,6 +784,52 @@
         return;
       }
       if (form.id === 'customer-edit-form') { const name = $('#customer-edit-name').value.trim(); const email = $('#customer-edit-email').value.trim(); const contact = $('#customer-edit-contact').value.trim(); if (!name || !email) { $('#customer-edit-error').textContent = 'Customer name and email are required.'; return; } if (contact && !/^[0-9+()\-\s]{5,50}$/.test(contact)) { $('#customer-edit-error').textContent = 'Use digits and phone separators only for the contact number.'; return; } await api(`/customers/${form.dataset.customerId}`, { method: 'PATCH', body: { name, email, customer_type: $('#customer-edit-type').value.trim() || null, contact_no: contact || null, address: $('#customer-edit-address').value.trim() || null } }); closeModal(); showToast('Customer email saved.', 'success'); await renderView(); return; }
+      if (form.id === 'user-edit-form') {
+        const fullName = $('#user-edit-name').value.trim();
+        const role = $('#user-edit-role').value;
+        if (!fullName) {
+          $('#user-edit-error').textContent = 'Full name is required.';
+          $('#user-edit-name').focus();
+          return;
+        }
+        await api(`/users/${form.dataset.userId}`, { method: 'PATCH', body: { full_name: fullName, role } });
+        closeModal();
+        showToast('User profile and role updated.', 'success');
+        await renderView();
+        return;
+      }
+      if (form.id === 'profile-photo-form') {
+        const file = $('#profile-photo-file').files?.[0];
+        if (!file) { $('#profile-photo-error').textContent = 'Choose a JPEG, PNG, or WebP image to upload.'; return; }
+        if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+          $('#profile-photo-error').textContent = 'Choose a JPEG, PNG, or WebP image.';
+          return;
+        }
+        if (file.size < 1 || file.size > 512 * 1024) {
+          $('#profile-photo-error').textContent = 'Choose an image no larger than 512 KB.';
+          return;
+        }
+        const submitter = event.submitter;
+        if (submitter?.disabled) return;
+        const originalLabel = submitter?.textContent;
+        if (submitter) { submitter.disabled = true; submitter.textContent = 'Saving…'; submitter.setAttribute('aria-busy', 'true'); }
+        try {
+          const dataUrl = await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result);
+            reader.onerror = () => reject(new Error('The image could not be read. Choose another file and try again.'));
+            reader.readAsDataURL(file);
+          });
+          const result = await api('/auth/me/profile-photo', { method: 'PUT', body: { data_url: dataUrl } });
+          state.user.profile_photo_data_url = result.value.profile_photo_data_url;
+          renderUser();
+          closeModal();
+          showToast('Profile photo updated.', 'success');
+        } finally {
+          if (submitter) { submitter.disabled = false; submitter.textContent = originalLabel || 'Save photo'; submitter.removeAttribute('aria-busy'); }
+        }
+        return;
+      }
       if (form.id === 'product-form') { await api('/products', { method: 'POST', body: { sku: $('#product-sku').value.trim(), name: $('#product-name').value.trim(), category: $('#product-category').value.trim() || undefined, unit: $('#product-unit').value, unit_price_cents: Number($('#product-price').value), reorder_level: Number($('#product-reorder').value || 0), initial_on_hand: Number($('#product-stock').value || 0) } }); closeModal(); showToast('Product created and stock initialized.', 'success'); await renderView(); return; }
       if (form.id === 'approval-form') { const action = form.dataset.approvalAction; const note = $('#approval-note').value.trim(); if (action !== 'approve' && !note) { $('#approval-error').textContent = 'Add a decision note before continuing.'; return; } await api(`/approvals/${form.dataset.approvalId}/${action}`, { method: 'POST', body: { note: note || undefined } }); closeModal(); showToast({ approve: 'Order approved.', hold: 'Order placed on hold.', reject: 'Order rejected and reservation released.' }[action], 'success'); await renderView(); return; }
       if (form.id === 'cancel-form') { const reason = $('#cancel-reason').value.trim(); if (!reason) { $('#cancel-error').textContent = 'Add a cancellation reason.'; return; } await api(`/orders/${form.dataset.orderId}/cancel`, { method: 'POST', body: { reason } }); closeModal(); showToast('Order cancelled and reservation released.', 'success'); await renderView(); return; }
@@ -390,7 +840,9 @@
   }
 
   async function handleClick(event) {
-    const target = event.target.closest('button, a, tr, article'); if (!target) return;
+    const clickedElement = event.target instanceof Element ? event.target : null;
+    if (clickedElement && !clickedElement.closest('.account-menu-wrap')) closeAccountMenu();
+    const target = clickedElement?.closest('button, a, tr, article, [data-view], [data-feedback-detail]'); if (!target) return;
     if (target.dataset.toggleLandingMenu) {
       const menu = $('#landing-menu');
       const open = menu?.classList.toggle('is-open') === true;
@@ -402,8 +854,39 @@
       $('#landing-menu')?.classList.remove('is-open');
       document.querySelector('[data-toggle-landing-menu]')?.setAttribute('aria-expanded', 'false');
     }
-    if (target.dataset.openLogin) { showScreen('login'); $('#login-username')?.focus(); return; }
-    if (target.dataset.showLanding) { showScreen('landing'); return; }
+    if (target.dataset.manageProfilePhoto) { closeAccountMenu(); openProfilePhotoModal(); return; }
+    if (target.dataset.removeProfilePhoto !== undefined) {
+      target.disabled = true;
+      try {
+        const result = await api('/auth/me/profile-photo', { method: 'DELETE' });
+        state.user.profile_photo_data_url = result.value.profile_photo_data_url;
+        renderUser();
+        closeModal();
+        showToast('Profile photo removed.', 'success');
+      } catch (error) {
+        target.disabled = false;
+        const errorTarget = $('#profile-photo-error');
+        if (errorTarget) errorTarget.textContent = error.message;
+        else showToast(error.message, 'error');
+      }
+      return;
+    }
+    if (target.dataset.openLogin) { openLoginScreen(); return; }
+    if (target.dataset.openRegister) { showScreen('register'); $('#signup-full-name')?.focus(); return; }
+    if (target.dataset.addAccount) { openAccountLogin('', 'add'); return; }
+    if (target.dataset.switchAccount !== undefined) {
+      const account = rememberedAccounts().find((item) => item.id === Number(target.dataset.switchAccount));
+      if (!account) { showToast('This saved account is no longer available. Sign in with Add account instead.', 'error'); renderAccountMenu(); return; }
+      openAccountLogin(account.username, 'switch');
+      return;
+    }
+    if (target.dataset.accountSignout) { await signOut(); return; }
+    if (target.dataset.cancelAccountLogin) { await cancelAccountLogin(); return; }
+    if (target.dataset.showLanding) {
+      if (state.user) { await cancelAccountLogin(); return; }
+      showScreen('landing');
+      return;
+    }
     if (target.dataset.view) { event.preventDefault(); closeNotificationCenter(); closeModal(); await navigateToView(target.dataset.view); return; }
     if (target.dataset.openGlobalSearch) { openGlobalSearch(); return; }
     if (target.dataset.openAddUser && state.user?.role === 'ADMIN') { openAddUserModal(); return; }
@@ -414,16 +897,102 @@
     if (target.dataset.openFeedbackModal) { openFeedbackModal(); return; }
     if (target.dataset.openNotice) { openNoticeModal(target.dataset.openNotice); return; }
     if (target.dataset.closeModal) { if (target.classList.contains('modal-backdrop') && event.target !== target) return; closeModal(); return; }
+    if (target.dataset.approveSignup !== undefined) {
+      const role = target.closest('tr')?.querySelector('[data-signup-role]')?.value;
+      if (!role) {
+        showToast('Choose a role before approving this request.', 'error');
+        target.closest('tr')?.querySelector('[data-signup-role]')?.focus();
+        return;
+      }
+      target.disabled = true;
+      try {
+        await api(`/signup-requests/${target.dataset.approveSignup}/approve`, { method: 'POST', body: { role } });
+        showToast('Signup request approved. The assigned role can now sign in.', 'success');
+        await renderView();
+      } catch (error) {
+        target.disabled = false;
+        showToast(error.message, 'error');
+      }
+      return;
+    }
+    if (target.dataset.declineSignup !== undefined) {
+      openSignupDeclineModal(target.dataset.declineSignup, target.dataset.applicant);
+      return;
+    }
+    if (target.dataset.confirmDeclineSignup !== undefined) {
+      target.disabled = true;
+      try {
+        await api(`/signup-requests/${target.dataset.confirmDeclineSignup}/decline`, { method: 'POST', body: {} });
+        closeModal();
+        showToast('Signup request declined.', 'success');
+        await renderView();
+      } catch (error) {
+        target.disabled = false;
+        showToast(error.message, 'error');
+      }
+      return;
+    }
+    if (target.dataset.editUser !== undefined) {
+      openUserEditModal(target.dataset.editUser, target.dataset.userName, target.dataset.userRole);
+      return;
+    }
+    if (target.dataset.toggleUserActive !== undefined) {
+      openUserActiveModal(target.dataset.toggleUserActive, target.dataset.userName, target.dataset.nextActive === 'true');
+      return;
+    }
+    if (target.dataset.confirmUserActive !== undefined) {
+      const isActive = target.dataset.nextActive === 'true';
+      target.disabled = true;
+      try {
+        await api(`/users/${target.dataset.confirmUserActive}`, { method: 'PATCH', body: { is_active: isActive } });
+        closeModal();
+        showToast(isActive ? 'Workspace access restored.' : 'User access removed. Existing records are retained.', 'success');
+        await renderView();
+      } catch (error) {
+        target.disabled = false;
+        showToast(error.message, 'error');
+      }
+      return;
+    }
     if (target.dataset.selectProduct) { state.selectedProduct = state.cachedProducts.find((product) => product.id === Number(target.dataset.selectProduct)); closeModal(); const holder = $('#selected-product-holder'); if (holder) holder.innerHTML = selectedProductMarkup(state.selectedProduct); const cue = $('#availability-cue'); if (cue) cue.innerHTML = `Available now <strong>${number(state.selectedProduct.available)}</strong> · reserved ${number(state.selectedProduct.reserved)}`; return; }
     if (target.dataset.notificationReport) { const item = state.notifications.find((notification) => notification.id === target.dataset.notificationReport); if (item) { item.unread = false; saveNotifications(); renderNotificationCenter(); openFollowUpReport(item); } return; }
-    if (target.dataset.notificationId) { const item = state.notifications.find((notification) => notification.id === target.dataset.notificationId); if (item) { item.unread = false; saveNotifications(); renderNotificationCenter(); closeNotificationCenter(); await navigateToView(item.view); } return; }
+    if (target.dataset.notificationId) {
+      const item = state.notifications.find((notification) => notification.id === target.dataset.notificationId);
+      if (!item) return;
+      item.unread = false;
+      saveNotifications();
+      renderNotificationCenter();
+      closeNotificationCenter();
+      if (canAccessView(item.view)) {
+        await navigateToView(item.view);
+      } else if (item.eventName === 'stock.changed' && canAccessView('inventory')) {
+        await navigateToView('inventory');
+      } else if (item.view === 'orders' && item.payload?.order_id) {
+        await openOrderDetail(item.payload.order_id);
+      }
+      return;
+    }
     if (target.dataset.dismissNotification) { state.notifications = state.notifications.filter((item) => item.id !== target.dataset.dismissNotification); saveNotifications(); renderNotificationCenter(); return; }
     if (target.dataset.markAllRead) { state.notifications.forEach((item) => { item.unread = false; }); saveNotifications(); renderNotificationCenter(); return; }
     if (target.dataset.clearNotifications) { state.notifications = []; saveNotifications(); renderNotificationCenter(); return; }
+    if (target.dataset.closeNotifications) { closeNotificationCenter(); $('#notification-toggle')?.focus(); return; }
     if (target.dataset.addLine) { const product = state.selectedProduct; const qty = Number($('#order-qty')?.value); if (!product || !Number.isInteger(qty) || qty < 1) { $('#order-error').textContent = 'Choose a product and a positive quantity.'; return; } const existing = state.orderItems.find((item) => item.product_id === product.id); if (existing) existing.qty += qty; else state.orderItems.push({ product_id: product.id, name: product.name, qty, available: product.available, unit_price_cents: product.unit_price_cents }); $('#order-error').textContent = ''; renderCart(state.cachedProducts); return; }
     if (target.dataset.removeLine !== undefined) { state.orderItems.splice(Number(target.dataset.removeLine), 1); renderCart(state.cachedProducts); return; }
     if (target.dataset.cancelOrder) { openCancelModal(target.dataset.cancelOrder); return; }
     if (target.dataset.approvalAction) { openApprovalModal(target.dataset.approvalAction, target.dataset.approvalId); return; }
+    if (target.hasAttribute('data-pick-list-expand')) { await togglePickListExpansion(target); return; }
+    if (target.dataset.generatePickList) {
+      target.disabled = true;
+      try {
+        await api(`/orders/${target.dataset.generatePickList}/pick-list`, { method: 'POST' });
+        showToast('Pick list generated.', 'success');
+        await renderView();
+      } catch (error) {
+        target.disabled = false;
+        showToast(error.message, 'error');
+      }
+      return;
+    }
     if (target.dataset.packList) { try { await api(`/pick-lists/${target.dataset.packList}/pack`, { method: 'POST' }); showToast('Pick list marked packed.', 'success'); await renderView(); } catch (error) { showToast(error.message, 'error'); } return; }
     if (target.dataset.dispatchOrder) { try { await api(`/orders/${target.dataset.dispatchOrder}/dispatch`, { method: 'POST', body: {} }); showToast('Order dispatched and reservation consumed.', 'success'); await renderView(); } catch (error) { showToast(error.message, 'error'); } return; }
     if (target.dataset.feedbackDetail) { const item = state.feedbackCases.find((feedback) => feedback.id === Number(target.dataset.feedbackDetail)); if (item) openFeedbackModal(item); return; }
@@ -434,7 +1003,13 @@
     if (target.dataset.downloadFollowupReport) { const item = state.notifications.find((notification) => notification.id === target.dataset.downloadFollowupReport); if (item) downloadFollowUpReport(item); return; }
     if (target.dataset.printReceipt) { window.print(); return; }
     if (target.dataset.emailReceipt !== undefined) { const receipt = $('#receipt-paper')?.innerText || ''; const recipient = target.dataset.emailReceipt; if (!recipient) { showToast('This customer has no email address yet.', 'error'); return; } window.location.href = `mailto:${encodeURIComponent(recipient)}?subject=${encodeURIComponent('Alpen order receipt')}&body=${encodeURIComponent(receipt)}`; return; }
-    if (target.id === 'topbar-profile') { openModal('Alpen profile', 'Your role and session controls.', `<div class="profile-summary"><span id="profile-modal-avatar" class="avatar">${escapeHtml(initials(state.user?.full_name || 'AL'))}</span><div><strong>${escapeHtml(state.user?.full_name || 'Signed-in user')}</strong><span>${escapeHtml(ROLE_LABELS[state.user?.role] || state.user?.role || 'Role')}</span></div></div>`, '<button class="button button-secondary" type="button" data-close-modal="true">Close</button><button class="button button-danger" type="button" data-confirm-signout="true">Sign out</button>'); return; }
+    if (target.id === 'topbar-profile') {
+      const menu = $('#account-menu');
+      const open = menu.classList.contains('is-hidden');
+      if (open) { renderAccountMenu(); menu.classList.remove('is-hidden'); target.setAttribute('aria-expanded', 'true'); }
+      else closeAccountMenu();
+      return;
+    }
     if (target.dataset.confirmSignout) { await signOut(); return; }
     if (target.dataset.refreshView) { await renderView(); return; }
     if (target.id === 'notification-toggle') { const center = $('#notification-center'); const open = center.classList.toggle('is-hidden') === false; target.setAttribute('aria-expanded', String(open)); if (open) renderNotificationCenter(); return; }
@@ -496,6 +1071,14 @@
     initEditorialMotion();
     const introDelay = new Promise((resolve) => setTimeout(resolve, 950));
     $('#login-form').addEventListener('submit', async (event) => { event.preventDefault(); await signIn($('#login-username').value.trim(), $('#login-password').value); });
+    $('#signup-form').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      await submitSignup($('#signup-full-name').value.trim(), $('#signup-username').value.trim(), $('#signup-password').value);
+    });
+    $('#signup-form').addEventListener('input', () => {
+      $('#signup-error').textContent = '';
+      $('#signup-status').textContent = '';
+    });
     const passwordToggle = $('#login-password-toggle');
     passwordToggle.addEventListener('click', () => {
       const password = $('#login-password');
@@ -508,10 +1091,10 @@
     document.addEventListener('submit', (event) => { if (event.target.id === 'return-form') submitReturn(event); });
     $('#modal-root').addEventListener('input', (event) => { if (event.target.id !== 'product-picker-search') return; const query = event.target.value.toLowerCase(); $('#product-picker-grid').innerHTML = state.cachedProducts.filter((product) => `${product.name} ${product.sku} ${product.category}`.toLowerCase().includes(query)).map(productPickerCard).join('') || '<div class="empty-state"><strong>No matching products</strong>Try another search.</div>'; });
     document.addEventListener('click', handleClick);
-    document.addEventListener('keydown', (event) => { if (event.key === 'Escape') { closeModal(); closeNotificationCenter(); $('#landing-menu')?.classList.remove('is-open'); document.querySelector('[data-toggle-landing-menu]')?.setAttribute('aria-expanded', 'false'); } if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); if (state.user) openGlobalSearch(); } });
+    document.addEventListener('keydown', (event) => { if (event.key === 'Escape') { closeModal(); closeNotificationCenter(); $('#landing-menu')?.classList.remove('is-open'); document.querySelector('[data-toggle-landing-menu]')?.setAttribute('aria-expanded', 'false'); if ($('#account-menu') && !$('#account-menu').classList.contains('is-hidden')) closeAccountMenu(true); } if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); if (state.user) openGlobalSearch(); } });
     $('#notification-toggle').addEventListener('click', (event) => { event.stopPropagation(); const center = $('#notification-center'); const open = center.classList.toggle('is-hidden') === false; $('#notification-toggle').setAttribute('aria-expanded', String(open)); if (open) renderNotificationCenter(); });
     $('#refresh-button').addEventListener('click', () => renderView());
-    api('/auth/me').then(async (result) => { await introDelay; state.user = result.value; state.view = defaultView(); state.viewHistory = []; updateBackButton(); showScreen('app'); renderUser(); loadNotifications(); connectSse(); await renderView(); }).catch(async () => { await introDelay; showScreen(new URLSearchParams(window.location.search).has('login') ? 'login' : 'landing'); });
+    api('/auth/me').then(async (result) => { await introDelay; state.user = result.value; rememberAccount(state.user); state.view = defaultView(); state.viewHistory = []; updateBackButton(); showScreen('app'); renderUser(); loadNotifications(); connectSse(); await renderView(); }).catch(async () => { await introDelay; showScreen(new URLSearchParams(window.location.search).has('login') ? 'login' : 'landing'); });
   }
 
   document.addEventListener('DOMContentLoaded', init);

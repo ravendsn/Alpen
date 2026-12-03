@@ -100,6 +100,17 @@ rows. Existing emails are preserved, and custom customers remain untouched until
 an Office or Admin user adds a real address from the Customer directory. Orders
 cannot be submitted for a customer without an email address.
 
+## Account access and profile photos
+
+**Get Started** submits a pending access request; an Admin must assign a role
+and approve it before the account can enter the workspace. The shared account
+menu supports adding an existing account, switching accounts after signing in
+again, and signing out. Remembered account details never include passwords.
+
+Users can upload, replace, or remove their own JPEG, PNG, or WebP profile photo
+from the account menu (maximum 512 KB). The photo is scoped to the signed-in
+account; accounts without one display a neutral avatar icon.
+
 ## Run locally
 
 From the repository root, start the Express server:
@@ -120,12 +131,12 @@ Live Server origins. Do not open the repository root on port 5500; that path
 does not serve the app's `public/` assets. Product cards resolve thumbnails from
 `public/assets/products/` by SKU and fall back to the generated bottle mark if
 an image is missing or fails to load.
-
 ## Render and Supabase
 
 The Render Blueprint in `render.yaml` deploys Alpen as a Node web service.
-Apply the SQL migration under `supabase/migrations/` to the target Supabase
-project before the first deploy. It creates Alpen's private PostgreSQL schema.
+Apply the SQL migrations under `supabase/migrations/` to the target Supabase
+project in filename order before the first deploy. They create Alpen's private
+PostgreSQL schema and account-access tables.
 
 In Supabase, open **Connect** and choose **Session pooler** on port 5432.
 Supply that URI as Render's `DATABASE_URL`, with the database password

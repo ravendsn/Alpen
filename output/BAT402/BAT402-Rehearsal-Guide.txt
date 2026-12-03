@@ -1,0 +1,168 @@
+﻿BAT 402 | RECORDING GUIDE
+Flagging At-Risk Math Students After Period 1 to Target Limited Tutoring Slots
+
+Target runtime: 4:40. Alexander Joshua D. Collamar (Speaker 1) runs 0:00–2:20.
+Ralph Raven G. De Sagun (Speaker 2) runs 2:20–4:40. Both faces stay on screen throughout.
+SCQA: Slide 1 sets the situation, Slide 2 gives the complication and question,
+and Slide 3 states the answer. The first methods slide starts at 1:03.
+Read only the paragraphs under the speaker tags. The timecodes include pauses and the handoff.
+
+SLIDE 1 | 0:00–0:14 (14 seconds)
+Flagging At-Risk Math Students After Period 1 to Target Limited Tutoring Slots
+
+On screen: BAT 402
+Layout: Light cover. Stack the full title at left. Set a short row of filled and outlined seat markers under the title. Keep both camera feeds stacked in the separate right rail.
+
+[VISUAL / CAMERA CUE] Start on the cover with both faces visible and Speaker 1 outlined. Look into the lens as you put the coordinator in the scene. Pause briefly before “You only have so many seats.”
+
+[SPEAKER 1]
+Period One just ended. You’re the academic coordinator, and the math tutoring roster is on your desk. Several students could use help. You only have so many seats.
+
+Source notes: Executive Summary and §2.1, pp. 2–3.
+
+────────────────────────────────────────
+
+SLIDE 2 | 0:14–0:36 (22 seconds)
+Who gets the first tutoring call?
+
+On screen: Period 1 / Tutoring decision / Period 2
+Layout: Place the three milestones on a horizontal timeline. Set “Tutoring decision” above a warm-colored marker between the two grading periods.
+
+[VISUAL / CAMERA CUE] Trace the timeline from Period 1 to the tutoring decision. Leave Period 2 visible at the far end. Pause briefly after the question and look back into the lens.
+
+[SPEAKER 1]
+The coordinator has Period One grades. Period Two grades are still ahead. Wait for them, and students lose time to get help. Give a seat to someone who would pass anyway, and another student may miss out. So who gets the first call?
+
+Source notes: §2.1, pp. 2–3.
+
+────────────────────────────────────────
+
+SLIDE 3 | 0:36–1:03 (27 seconds)
+Call the lowest predictions first
+
+On screen: Below 10/20 / 16 of 19 students who finished below 10 flagged
+Layout: Use a dark slide. Place the cutoff on the left and the “16 of 19” callout on the right. Pair the callout with one row of nineteen markers, sixteen filled.
+
+[VISUAL / CAMERA CUE] Land on the cutoff first. When Speaker 1 says “sixteen,” highlight the filled markers. Hold the answer on screen through 1:03 before advancing to the method.
+
+[SPEAKER 1]
+Our answer is to flag students whose predicted final Math grade is below ten out of twenty. Start with the lowest predictions. In our test, that rule flagged sixteen of the nineteen students who eventually finished below ten. That gives the coordinator a starting list for tutoring.
+
+Source notes: Executive Summary and §3.2, pp. 2 and 8.
+
+────────────────────────────────────────
+
+SLIDE 4 | 1:03–1:38 (35 seconds)
+Period 1 Math leads
+
+On screen: Math / +0.85 / Portuguese / +0.13 / Final grade points per extra Period 1 point
+Layout: Show two horizontal bars from the same left edge. Their lengths reflect +0.85 and +0.13 final Math points. Put the shared unit below the bars.
+
+[VISUAL / CAMERA CUE] Advance only after the answer. Highlight the long Math bar first, then the shorter Portuguese bar. Keep each value legible while it is spoken.
+
+[SPEAKER 1]
+We started with three hundred eighty-two records. After cleaning, we had three hundred forty-three students who took both Math and Portuguese. We left Period Two grades out. Period One Math gave us the strongest signal. One extra point went with about point eight five more predicted final Math points. One extra point in Portuguese went with point one three more. Next, we checked how close those predictions came.
+
+Source notes: §§2.2, 2.4, 3.1 and 4.2, pp. 3, 7–8 and 12.
+
+────────────────────────────────────────
+
+SLIDE 5 | 1:38–2:20 (42 seconds)
+Review flags before assigning seats
+
+On screen: Predicted grade / Actual grade / 1.34 points off, typically / 7 of 23 flagged students passed
+Layout: Use the report’s Actual vs. Predicted Final Math Grades scatter plot in the wide left area, with simplified axis labels and the original points and red diagonal. Stack the two callouts between the plot and the camera rail.
+
+[VISUAL / CAMERA CUE] Trace the red diagonal when saying “match.” Point to a dot above it and one below it, then highlight “7 of 23” on the right. At 2:20, cut directly to Slide 6 and shift the active outline to Speaker 2 with both faces still visible.
+
+[SPEAKER 1]
+Each dot represents a test student. On the diagonal, the predicted grade and the actual grade match. For sixty-nine students the model hadn’t seen, a typical miss was about one point three four grade points out of twenty. Across five checks on different groups of records, that was about one point four five points. The rule flagged twenty-three students. Seven of them passed, and some who fell below ten slipped through. Raven, what would the coordinator do with two students on that roster?
+
+Source notes: §§3.2–3.4, pp. 8–10. Scatter plot from PDF p. 9.
+
+────────────────────────────────────────
+
+SLIDE 6 | 2:20–2:49 (29 seconds)
+Meet two students after Period 1
+
+On screen: Student A / 7.8/20 / Tutoring flag / Student B / 13.1/20 / No flag / 10
+Layout: Place the two hypothetical students on opposite sides of a single grade line. Mark the passing grade at 10. Color A warm and B teal. Display final grade predictions and flag decisions beside the markers.
+
+[VISUAL / CAMERA CUE] Emphasize Student A as you say “seven point eight.” Move to Student B on “thirteen point one.” Keep both faces present, with Speaker 2 active.
+
+[SPEAKER 2]
+Meet Student A. In Period One, they scored seven in Math and eleven in Portuguese. They had one past failure and four absences. Their predicted final Math grade is seven point eight out of twenty. That puts them in the tutoring queue. Student B scored thirteen in both subjects, with no past failures and two absences. The prediction is thirteen point one. For now, there’s no flag.
+
+Source notes: §§3.5 and 4.4, pp. 10 and 12. Both student scenarios are hypothetical.
+
+────────────────────────────────────────
+
+SLIDE 7 | 2:49–3:20 (31 seconds)
+Plan for tutoring demand early
+
+On screen: Simulated outcomes / Final Math grade / 31.1% below 10 / 10 to pass
+Layout: Use the report’s Monte Carlo Simulation Histogram. Keep its bars and marker positions intact. Tint the bars left of the red passing line in warm amber. Set the percentage to the right of the plot, above “10 to pass.”
+
+[VISUAL / CAMERA CUE] Point to the green average line first, then the two blue markers. Trace the red line at 10 and sweep left over the warm bars as you say “roughly one in three.” Keep the full x-axis and both faces in frame.
+
+[SPEAKER 2]
+We tried ten thousand possible outcomes. The average was eleven point five out of twenty. The blue marks show that five percent fell below six point three and five percent went above sixteen point eight. Look left of ten, the passing grade. Thirty-one point one percent of the simulated outcomes fell there, roughly one in three. That’s a reason to plan the tutoring queue early.
+
+Source notes: §§3.6 and 4.5, pp. 10–12. Histogram from PDF p. 11. This is a share of simulated outcomes.
+
+────────────────────────────────────────
+
+SLIDE 8 | 3:20–3:53 (33 seconds)
+Offer seats now, recheck after Period 2
+
+On screen: Tutoring below 10 / Lowest first / Watch list 8.5–11.5 / Predicted final grade
+Layout: Place two horizontal bands above a common grade line. The tutoring band ends at 10. The watch band runs from 8.5 to 11.5. Align the bands so the overlap is visible.
+
+[VISUAL / CAMERA CUE] Trace the tutoring band from the lowest end. Highlight the watch band, then point to the overlap on “both.”
+
+[SPEAKER 2]
+After Period One, offer seats to students predicted below ten, lowest scores first. Put predictions from eight point five to eleven point five on a watch list and recheck them after Period Two. Some students will be on both lists. Near ten, a typical miss of about one point three grade points can change the decision. Track attendance alongside grades, too. Ten more absences went with about point four fewer final Math points.
+
+Source notes: §§4.2 and 5.2, pp. 12–13. The tutoring cutoff and the follow-up band serve different purposes.
+
+────────────────────────────────────────
+
+SLIDE 9 | 3:53–4:15 (22 seconds)
+Check how the rule works here
+
+On screen: Two Portuguese schools / 2005–2006 / 69 test students / 39 probable withdrawals excluded
+Layout: Place geography and dates above two bold figures. Separate the test group from the excluded records with a thin vertical rule.
+
+[VISUAL / CAMERA CUE] Hold the dates while naming the schools. Move the emphasis to 39 on “probable withdrawals.” Look into the lens for the attendance timing check.
+
+[SPEAKER 2]
+The test covered just sixty-nine students from two Portuguese schools in two thousand five to two thousand six. We excluded thirty-nine probable withdrawals with zero final grades and zero recorded absences. Give zero-grade and withdrawal cases separate outreach. Before a local trial, verify that the attendance counts stop at Period One.
+
+Source notes: §§2.3, 3.1 and 5.1, pp. 5, 8 and 13. The report does not establish Period 1 timing for historical absences.
+
+────────────────────────────────────────
+
+SLIDE 10 | 4:15–4:40 (25 seconds)
+Keep flags private and temporary
+
+On screen: Explain the rule / Share only needed data / Private teacher check-ins / RA 10173
+Layout: Return to the dark palette. Set the three actions as large lines with a short divider. Keep RA 10173 below them.
+
+[VISUAL / CAMERA CUE] Keep both faces visible. On “private teacher check-ins,” shift emphasis to the last line. Hold eye contact for the close and end at 4:40.
+
+[SPEAKER 2]
+Parents’ education can reflect unequal opportunity. Check who gets flagged across backgrounds. Under the Data Privacy Act, explain the rule plainly and use only what’s needed. We excluded alcohol use, health, and romantic status. Strip sensitive columns from shared files. Use flags for private, supportive teacher check-ins and keep them off permanent records.
+
+Source notes: §5.3, pp. 13–14. National Privacy Commission, Data Privacy Act, Section 11, https://privacy.gov.ph/data-privacy-act/.
+
+────────────────────────────────────────
+
+THREE PRODUCTION TIPS
+
+1. Record two separate camera feeds in Loom or Zoom, or record both locally and assemble them in CapCut. Frame each face at eye level with soft front light. Keep teleprompter text close to the lens and record a short audio check before the full take.
+
+2. In CapCut or Canva, place both faces in the deck’s right-hand rail from first frame to last. On a 1920 × 1080 canvas, use roughly 310 × 232 pixels per feed at x=1555, with the top edges near y=265 and y=535. Put the active speaker’s outline on the outside of the crop. Make chart callouts with a cursor or subtle pulse inside the slide area. Check that captions and face tiles clear the plots and their axes.
+
+3. Record against the slide timecodes, then trim pauses and end at 4:40. Export at 1080p, upload the video, set access to “Anyone with the link can view,” and play the shared link in a signed-out browser. Check both charts and the 2:20 handoff on a phone before submitting.
+
+Project facts and charts: BAT 402 final project report, Alexander Joshua D. Collamar and Ralph Raven G. De Sagun.

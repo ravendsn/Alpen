@@ -42,7 +42,7 @@
       <div class="editorial-nav-actions">
         <a href="#how-it-works">How it works</a>
         <button class="button button-editorial-ghost" type="button" data-open-login="true">Sign in</button>
-        <button class="button button-editorial-primary" type="button" data-open-login="true" data-magnetic="true">Get started <span aria-hidden="true">↗</span></button>
+        <button class="button button-editorial-primary" type="button" data-open-register="true" data-magnetic="true">Get started <span aria-hidden="true">↗</span></button>
         <button class="editorial-menu-toggle" type="button" data-toggle-landing-menu="true" aria-expanded="false" aria-controls="landing-menu">
           <span aria-hidden="true"></span><span aria-hidden="true"></span><span aria-hidden="true"></span>
           <span class="sr-only">Open landing navigation</span>
@@ -146,7 +146,7 @@
       </div>
       <p class="eyebrow">ALPEN / OPERATIONS</p>
       <h1 id="login-title">Step into the clear view.</h1>
-      <p class="login-copy">Sign in to the workspace built for sales, office, warehouse, and business signal.</p>
+      <p id="login-copy" class="login-copy">Sign in to the workspace built for sales, office, warehouse, and business signal.</p>
       <form id="login-form" novalidate>
         <label for="login-username">Username</label>
         <input id="login-username" name="username" autocomplete="username" required>
@@ -164,6 +164,8 @@
         <p id="login-error" class="form-error" role="alert"></p>
         <button id="login-submit" class="button button-primary button-block login-submit" type="submit">Sign in <span aria-hidden="true">→</span></button>
       </form>
+      <button id="cancel-account-login" class="button button-secondary button-block is-hidden" type="button" data-cancel-account-login="true">Cancel account switch</button>
+      <p class="auth-switch">New to Alpen? <button type="button" data-open-register="true">Request access</button></p>
     </section>
     <aside class="login-aside" aria-label="Alpen brand story">
       <div class="login-aside-image" aria-hidden="true"></div>
@@ -181,6 +183,47 @@
     </aside>
   </main>
 
+  <main id="register-screen" class="login-screen register-screen is-hidden" aria-labelledby="register-title">
+    <section class="login-card">
+      <button class="back-link" type="button" data-show-landing="true">
+        <span aria-hidden="true"><</span> Back to Alpen
+      </button>
+      <div class="logo-plate logo-plate-small alpen-wordmark" aria-label="Alpen">
+        <span class="brand-wave" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+        <span>ALPEN</span>
+      </div>
+      <p class="eyebrow">ALPEN / ACCESS REQUEST</p>
+      <h1 id="register-title">Request workspace access.</h1>
+      <p class="login-copy">An Admin will review your request and assign your role. You will not have workspace access until approval.</p>
+      <form id="signup-form" novalidate>
+        <label for="signup-full-name">Full name</label>
+        <input id="signup-full-name" name="full_name" autocomplete="name" maxlength="150" required>
+        <label for="signup-username">Username</label>
+        <input id="signup-username" name="username" autocomplete="username" maxlength="100" required>
+        <label for="signup-password">Password</label>
+        <input id="signup-password" name="password" type="password" autocomplete="new-password" minlength="8" required>
+        <p id="signup-error" class="form-error" role="alert"></p>
+        <p id="signup-status" class="form-success" role="status" aria-live="polite"></p>
+        <button id="signup-submit" class="button button-primary button-block login-submit" type="submit">Request access <span aria-hidden="true">→</span></button>
+      </form>
+      <p class="auth-switch">Already approved? <button type="button" data-open-login="true">Sign in</button></p>
+    </section>
+    <aside class="login-aside" aria-label="Alpen workspace access">
+      <div class="login-aside-image" aria-hidden="true"></div>
+      <div class="logo-plate logo-plate-large alpen-wordmark" aria-label="Alpen">
+        <span class="brand-wave" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+        <span>ALPEN</span>
+      </div>
+      <div>
+        <p class="display-small">A clear start.<br><em>Approved access.</em></p>
+        <p class="aside-copy">Your details go to an Admin for review. Approval and role assignment happen before you can enter the workspace.</p>
+      </div>
+      <div class="aside-meta">
+        <span class="pulse-dot" aria-hidden="true"></span> Access by approval <span>·</span> Alpen
+      </div>
+    </aside>
+  </main>
+
 <!-- Workspace views share this shell and are rendered into #view-root by app.js. -->
 <div id="app-shell" class="app-shell is-hidden">
   <aside class="sidebar">
@@ -194,7 +237,7 @@
     <div class="sidebar-footer">
       <div class="event-status"><span id="sse-dot" class="status-dot status-dot-muted"></span><span id="sse-label">Live updates offline</span></div>
       <div class="signed-in-card">
-        <div id="user-avatar" class="avatar">OP</div>
+        <div id="user-avatar" class="avatar" aria-hidden="true"></div>
         <div class="signed-in-copy"><strong id="user-name">User</strong><span id="user-role">Role</span></div>
         <button id="logout-button" class="icon-button" type="button" aria-label="Sign out" title="Sign out">↗</button>
       </div>
@@ -220,7 +263,16 @@
           <div id="notification-center" class="notification-center is-hidden" role="dialog" aria-label="Notifications"></div>
         </div>
         <button id="refresh-button" class="button button-secondary button-compact" type="button">Refresh</button>
-        <button id="topbar-profile" class="topbar-profile" type="button" aria-label="Open profile menu"><span id="topbar-avatar" class="avatar">OP</span><span><strong id="topbar-name">User</strong><small id="topbar-role">Role</small></span></button>
+        <div class="account-menu-wrap">
+          <button id="topbar-profile" class="topbar-profile" type="button" aria-label="Open account menu" aria-controls="account-menu" aria-expanded="false"><span id="topbar-avatar" class="avatar" aria-hidden="true"></span><span><strong id="topbar-name">User</strong><small id="topbar-role">Role</small></span></button>
+          <div id="account-menu" class="account-menu is-hidden" aria-label="Account controls">
+            <p class="account-menu-heading">Switch account</p>
+            <div id="account-menu-accounts" class="account-menu-accounts"></div>
+            <button class="account-menu-action" type="button" data-manage-profile-photo="true">Manage profile photo</button>
+            <button class="account-menu-action" type="button" data-add-account="true">Add account</button>
+            <button class="account-menu-action account-menu-signout" type="button" data-account-signout="true">Sign out</button>
+          </div>
+        </div>
       </div>
     </header>
     <main id="view-root" class="view-root" tabindex="-1"></main>

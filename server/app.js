@@ -63,7 +63,7 @@ function createApp({ db, eventBus = new EventBus(), logger = console } = {}) {
       res.set('Access-Control-Allow-Origin', origin);
       res.set('Access-Control-Allow-Credentials', 'true');
       res.set('Access-Control-Allow-Headers', 'Content-Type, Idempotency-Key');
-      res.set('Access-Control-Allow-Methods', 'GET, POST, PATCH, OPTIONS');
+      res.set('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
       res.set('Vary', 'Origin');
       if (req.method === 'OPTIONS') return res.status(204).end();
     }
