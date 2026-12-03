@@ -113,6 +113,7 @@ CREATE TABLE stock_movements (
 CREATE TABLE customers (
   id            INTEGER PRIMARY KEY,
   name          TEXT NOT NULL,
+  email         TEXT,                                  -- required for new customers; used for receipt preview
   customer_type TEXT,                               -- Sari-sari store, Restaurant, Minimart...
   contact_no    TEXT,
   address       TEXT,

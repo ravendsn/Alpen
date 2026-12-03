@@ -17,11 +17,22 @@ function openDatabase(filePath) {
 
 function initializeSchema(db, schemaPath) {
   const hasTables = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' LIMIT 1").get();
-  if (hasTables) return db;
+  if (hasTables) {
+    ensureCompatibilityMigrations(db);
+    return db;
+  }
 
   const schemaSql = fs.readFileSync(schemaPath, 'utf8');
   db.exec(schemaSql);
+  ensureCompatibilityMigrations(db);
   return db;
+}
+
+function ensureCompatibilityMigrations(db) {
+  const customerColumns = db.prepare('PRAGMA table_info(customers)').all();
+  if (customerColumns.length && !customerColumns.some((column) => column.name === 'email')) {
+    db.exec('ALTER TABLE customers ADD COLUMN email TEXT');
+  }
 }
 
 function openInitializedDatabase({ dbPath, schemaPath }) {

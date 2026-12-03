@@ -8,7 +8,8 @@
   "scripts": {
     "start": "node server/server.js",
     "seed": "node scripts/seed.js",
-    "check": "node --check server/server.js && node --check server/app.js && node --check public/js/app.js && node --check scripts/seed.js",
+    "repair:demo-emails": "node scripts/repair-demo-customer-emails.js",
+    "check": "node --check server/server.js && node --check server/app.js && node --check public/js/app.js && node --check scripts/seed.js && node --check scripts/repair-demo-customer-emails.js",
     "smoke:m2": "node scripts/smoke-milestone2.js",
     "smoke:m3": "node scripts/smoke-milestone3.js"
   },
@@ -16,6 +17,7 @@
     "node": ">=20"
   },
   "dependencies": {
+    "@supabase/server": "^1.10.0",
     "better-sqlite3": "^13.2.0",
     "express": "^5.1.0"
   }
