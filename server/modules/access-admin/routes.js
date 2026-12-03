@@ -7,6 +7,7 @@ const { requireJsonBody, parsePagination, parseBooleanQuery, validationError } =
 const { sendData, getPositiveId, requireText, requireInteger } = require('../../shared/http');
 const { verifyPassword, hashPassword } = require('../../shared/utils/password');
 const { recordAudit } = require('../../shared/audit/service');
+const { rateLimit } = require('express-rate-limit');
 const AppError = require('../../shared/errors/app-error');
 const ERROR_CODES = require('../../shared/errors/error-codes');
 
@@ -14,6 +15,32 @@ const publicRouter = express.Router();
 const protectedRouter = express.Router();
 const auth = authenticate({ secret: env.sessionSecret });
 const PROFILE_PHOTO_MAX_BYTES = 512 * 1024;
+const authRateLimitMessage = {
+  error: { code: ERROR_CODES.RATE_LIMITED, message: 'Too many requests. Try again later.' },
+};
+const signupRateLimit = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: authRateLimitMessage,
+});
+const loginRateLimit = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 20,
+  skipSuccessfulRequests: true,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: authRateLimitMessage,
+});
+const protectedRateLimit = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 120,
+  keyGenerator: (req) => String(req.user.id),
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: authRateLimitMessage,
+});
 
 function userProjection(row) {
   return { id: row.id, username: row.username, full_name: row.full_name, role: row.role, is_active: Boolean(row.is_active) };
@@ -62,7 +89,7 @@ function isDuplicateError(error) {
   return error.code === '23505' || error.errcode === 2067;
 }
 
-publicRouter.post('/auth/signup', requireJsonBody, async (req, res, next) => {
+publicRouter.post('/auth/signup', signupRateLimit, requireJsonBody, async (req, res, next) => {
   try {
     const username = requireText(req.body?.username, 'username', { max: 100 });
     const fullName = requireText(req.body?.full_name, 'full_name', { max: 150 });
@@ -97,7 +124,7 @@ publicRouter.post('/auth/signup', requireJsonBody, async (req, res, next) => {
   }
 });
 
-publicRouter.post('/auth/login', requireJsonBody, async (req, res, next) => {
+publicRouter.post('/auth/login', loginRateLimit, requireJsonBody, async (req, res, next) => {
   try {
     const username = requireText(req.body?.username, 'username', { max: 100 });
     const password = requireText(req.body?.password, 'password', { max: 200 });
@@ -130,7 +157,7 @@ publicRouter.post('/auth/login', requireJsonBody, async (req, res, next) => {
   }
 });
 
-protectedRouter.use(auth);
+protectedRouter.use(auth, protectedRateLimit);
 
 protectedRouter.post('/auth/logout', (_req, res) => {
   res.set('Set-Cookie', 'op_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0');

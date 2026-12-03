@@ -334,10 +334,23 @@ async function main() {
   assert.equal((await app.locals.db.prepare('SELECT COUNT(*) AS count FROM orders WHERE agent_id = ?').get(agentId)).count, ownedOrderCount);
   assert.equal((await app.locals.db.prepare(`SELECT COUNT(*) AS count FROM audit_log
     WHERE entity_type = 'ORDER' AND entity_id IN (SELECT id FROM orders WHERE agent_id = ?)`).get(agentId)).count, ownedOrderAuditCount);
+  for (let attempt = 0; attempt < 17; attempt += 1) {
+    const failedLogin = await request('/api/auth/login', {
+      method: 'POST',
+      body: { username: `rate-limit-${attempt}`, password: 'invalid-password' },
+    });
+    assert.equal(failedLogin.status, 401);
+  }
+  const rateLimitedLogin = await request('/api/auth/login', {
+    method: 'POST',
+    body: { username: 'rate-limit-final', password: 'invalid-password' },
+  });
+  assert.equal(rateLimitedLogin.status, 429);
+  assert.equal(rateLimitedLogin.body.error.code, 'RATE_LIMITED');
 
   console.log(JSON.stringify({
     passed: true,
-    checks: ['auth', 'signup-pending', 'signup-admin-approval-decline', 'admin-user-edit-deactivation', 'profile-photo-self-service', 'role-access', 'agent-order-scope', 'product-read', 'idempotent-submit', 'approval', 'pick-pack-dispatch', 'return-restock', 'cancel-release', 'insufficient-stock-replay', 'm6-stub'],
+    checks: ['auth-rate-limit', 'signup-pending', 'signup-admin-approval-decline', 'admin-user-edit-deactivation', 'profile-photo-self-service', 'role-access', 'agent-order-scope', 'product-read', 'idempotent-submit', 'approval', 'pick-pack-dispatch', 'return-restock', 'cancel-release', 'insufficient-stock-replay', 'm6-stub'],
   }, null, 2));
   await new Promise((resolve) => server.close(resolve));
   await app.locals.db.close();

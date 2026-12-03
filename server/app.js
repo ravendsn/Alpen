@@ -41,6 +41,7 @@ function createApp({ db, eventBus = new EventBus(), logger = console } = {}) {
   const app = express();
 
   app.disable('x-powered-by');
+  if (env.nodeEnv === 'production') app.set('trust proxy', 1);
   app.locals.db = database;
   app.locals.eventBus = eventBus;
   app.locals.logger = logger;
