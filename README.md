@@ -100,6 +100,17 @@ rows. Existing emails are preserved, and custom customers remain untouched until
 an Office or Admin user adds a real address from the Customer directory. Orders
 cannot be submitted for a customer without an email address.
 
+## Account access and profile photos
+
+**Get Started** submits a pending access request; an Admin must assign a role
+and approve it before the account can enter the workspace. The shared account
+menu supports adding an existing account, switching accounts after signing in
+again, and signing out. Remembered account details never include passwords.
+
+Users can upload, replace, or remove their own JPEG, PNG, or WebP profile photo
+from the account menu (maximum 512 KB). The photo is scoped to the signed-in
+account; accounts without one display a neutral avatar icon.
+
 ## Run locally
 
 From the repository root, start the Express server:

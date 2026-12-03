@@ -35,18 +35,84 @@ async function main() {
     return response.cookie;
   }
 
+  const signup = await request('/api/auth/signup', {
+    method: 'POST',
+    body: { username: 'signup.smoke', full_name: 'Signup Smoke', password: 'signup1234' },
+  });
+  assert.equal(signup.status, 201);
+  assert.equal(signup.cookie, undefined);
+  assert.deepEqual(signup.body.data, { status: 'PENDING', message: 'Pending approval' });
+  assert.equal('role' in signup.body.data, false);
+  assert.equal(app.locals.db.prepare('SELECT id FROM users WHERE username = ?').get('signup.smoke'), undefined);
+  assert.equal(app.locals.db.prepare('SELECT status FROM signup_requests WHERE username = ?').get('signup.smoke').status, 'PENDING');
+  const pendingLogin = await request('/api/auth/login', {
+    method: 'POST',
+    body: { username: 'signup.smoke', password: 'signup1234' },
+  });
+  assert.equal(pendingLogin.status, 403);
+  assert.equal(pendingLogin.body.error.code, 'SIGNUP_PENDING');
+  const duplicateSignup = await request('/api/auth/signup', {
+    method: 'POST',
+    body: { username: 'signup.smoke', full_name: 'Duplicate Signup', password: 'signup1234' },
+  });
+  assert.equal(duplicateSignup.status, 409);
+  const invalidSignup = await request('/api/auth/signup', {
+    method: 'POST',
+    body: { username: 'short.password', full_name: 'Short Password', password: 'short' },
+  });
+  assert.equal(invalidSignup.status, 400);
+
   const agentCookie = await login('agent1', 'agent1234');
+  const agentIdentity = await request('/api/auth/me', { cookie: agentCookie });
+  assert.equal(agentIdentity.status, 200);
+  const agentOrdersBeforeSubmit = await request('/api/orders?limit=100', { cookie: agentCookie });
+  assert.equal(agentOrdersBeforeSubmit.status, 200);
+  assert.ok(agentOrdersBeforeSubmit.body.data.every((order) => order.agent_id === agentIdentity.body.data.id));
+
   const products = await request('/api/products', { cookie: agentCookie });
   assert.equal(products.status, 200);
   const simpleProduct = products.body.data.find((product) => product.available > product.reorder_level + 5);
   const expensiveProduct = products.body.data.find((product) => product.unit_price_cents > 100000 && product.available > 25);
   assert.ok(simpleProduct && expensiveProduct);
+  const customers = await request('/api/customers?limit=100', { cookie: agentCookie });
+  assert.equal(customers.status, 200);
+  let customerWithoutEmail = customers.body.data.find((customer) => !customer.email);
+  let temporaryCustomerId = null;
+  if (!customerWithoutEmail) {
+    const inserted = app.locals.db.prepare('INSERT INTO customers (name, email) VALUES (?, NULL)').run('Missing email smoke fixture');
+    temporaryCustomerId = Number(inserted.lastInsertRowid);
+    customerWithoutEmail = { id: temporaryCustomerId };
+  }
+  try {
+    const unavailableCustomerOrder = await request('/api/orders', {
+      method: 'POST',
+      body: { customer_id: customerWithoutEmail.id, items: [{ product_id: simpleProduct.id, qty: 1 }] },
+      cookie: agentCookie,
+      headers: { 'Idempotency-Key': crypto.randomUUID() },
+    });
+    assert.equal(unavailableCustomerOrder.status, 422);
+    assert.match(unavailableCustomerOrder.body.error.message, /email/i);
+  } finally {
+    if (temporaryCustomerId) app.locals.db.prepare('DELETE FROM customers WHERE id = ?').run(temporaryCustomerId);
+  }
 
   const simpleBody = { customer_id: 1, items: [{ product_id: simpleProduct.id, qty: 1 }] };
   const simpleKey = crypto.randomUUID();
   const submitted = await request('/api/orders', { method: 'POST', body: simpleBody, cookie: agentCookie, headers: { 'Idempotency-Key': simpleKey } });
   assert.equal(submitted.status, 201);
   assert.equal(submitted.body.data.status, 'APPROVED');
+  const secondAgentCookie = await login('agent2', 'agent1234');
+  const secondAgentOrders = await request('/api/orders?limit=100', { cookie: secondAgentCookie });
+  assert.equal(secondAgentOrders.status, 200);
+  assert.ok(secondAgentOrders.body.data.every((order) => order.id !== submitted.body.data.id));
+  const otherAgentOrder = await request(`/api/orders/${submitted.body.data.id}`, { cookie: secondAgentCookie });
+  assert.equal(otherAgentOrder.status, 404);
+  const crossAgentFilter = await request(`/api/orders?agent_id=${agentIdentity.body.data.id}`, { cookie: secondAgentCookie });
+  assert.equal(crossAgentFilter.status, 404);
+  const agentApprovals = await request('/api/approvals', { cookie: agentCookie });
+  assert.equal(agentApprovals.status, 403);
+  const agentUsers = await request('/api/users', { cookie: agentCookie });
+  assert.equal(agentUsers.status, 403);
   const replay = await request('/api/orders', { method: 'POST', body: simpleBody, cookie: agentCookie, headers: { 'Idempotency-Key': simpleKey } });
   assert.equal(replay.status, 201);
   assert.equal(replay.replayed, 'true');
@@ -61,12 +127,25 @@ async function main() {
   const officeCookie = await login('office1', 'office1234');
   const approvals = await request('/api/approvals', { cookie: officeCookie });
   assert.equal(approvals.status, 200);
+  const officeStockWrite = await request('/api/stock/adjust', { method: 'POST', cookie: officeCookie });
+  assert.equal(officeStockWrite.status, 403);
+  const officeReturns = await request('/api/returns', { cookie: officeCookie });
+  assert.equal(officeReturns.status, 200);
   assert.ok(approvals.body.data.some((approval) => approval.id === approvalId));
   const approved = await request(`/api/approvals/${approvalId}/approve`, { method: 'POST', body: {}, cookie: officeCookie });
   assert.equal(approved.status, 200);
   assert.equal(approved.body.data.status, 'APPROVED');
 
   const warehouseCookie = await login('warehouse1', 'warehouse1234');
+  const warehouseApprovals = await request('/api/approvals', { cookie: warehouseCookie });
+  assert.equal(warehouseApprovals.status, 403);
+  const approvedQueue = await request('/api/orders?status=APPROVED&limit=100', { cookie: warehouseCookie });
+  assert.equal(approvedQueue.status, 200);
+  assert.ok(approvedQueue.body.data.some((order) => order.id === approved.body.data.id));
+  const warehouseOrderSubmit = await request('/api/orders', { method: 'POST', cookie: warehouseCookie });
+  assert.equal(warehouseOrderSubmit.status, 403);
+  const warehouseOrderCancel = await request(`/api/orders/${submitted.body.data.id}/cancel`, { method: 'POST', cookie: warehouseCookie });
+  assert.equal(warehouseOrderCancel.status, 403);
   const pick = await request(`/api/orders/${approved.body.data.id}/pick-list`, { method: 'POST', cookie: warehouseCookie });
   assert.equal(pick.status, 201);
   const packed = await request(`/api/pick-lists/${pick.body.data.id}/pack`, { method: 'POST', cookie: warehouseCookie });
@@ -83,6 +162,126 @@ async function main() {
   const returnReplay = await request(`/api/orders/${approved.body.data.id}/returns`, { method: 'POST', body: returnBody, cookie: warehouseCookie, headers: { 'Idempotency-Key': returnKey } });
   assert.equal(returnReplay.status, 201);
   assert.equal(returnReplay.replayed, 'true');
+
+  const managerCookie = await login('manager1', 'manager1234');
+  const managerAnalytics = await request('/api/analytics/overview', { cookie: managerCookie });
+  assert.equal(managerAnalytics.status, 200);
+  const managerStockWrite = await request('/api/stock/adjust', { method: 'POST', cookie: managerCookie });
+  assert.equal(managerStockWrite.status, 403);
+  const managerApprovals = await request('/api/approvals', { cookie: managerCookie });
+  assert.equal(managerApprovals.status, 200);
+  const adminCookie = await login('admin1', 'admin1234');
+  const photoUserId = agentIdentity.body.data.id;
+  const savedProfilePhoto = app.locals.db.prepare('SELECT profile_photo_data, profile_photo_mime FROM users WHERE id = ?').get(photoUserId);
+  const pngDataUrl = `data:image/png;base64,${Buffer.from('89504e470d0a1a0a00000000', 'hex').toString('base64')}`;
+  const jpegDataUrl = `data:image/jpeg;base64,${Buffer.from([0xff, 0xd8, 0xff, 0xd9]).toString('base64')}`;
+  try {
+    const unauthenticatedPhotoUpload = await request('/api/auth/me/profile-photo', {
+      method: 'PUT',
+      body: { data_url: pngDataUrl },
+    });
+    assert.equal(unauthenticatedPhotoUpload.status, 401);
+
+    const unsupportedPhoto = await request('/api/auth/me/profile-photo', {
+      method: 'PUT',
+      body: { data_url: 'data:image/svg+xml;base64,PHN2Zy8+' },
+      cookie: agentCookie,
+    });
+    assert.equal(unsupportedPhoto.status, 400);
+
+    const mismatchedPhoto = await request('/api/auth/me/profile-photo', {
+      method: 'PUT',
+      body: { data_url: `data:image/png;base64,${Buffer.from([0xff, 0xd8, 0xff]).toString('base64')}` },
+      cookie: agentCookie,
+    });
+    assert.equal(mismatchedPhoto.status, 400);
+
+    const oversizedPhoto = await request('/api/auth/me/profile-photo', {
+      method: 'PUT',
+      body: { data_url: `data:image/png;base64,${Buffer.alloc(512 * 1024 + 1).toString('base64')}` },
+      cookie: agentCookie,
+    });
+    assert.equal(oversizedPhoto.status, 400);
+
+    const uploadedPhoto = await request('/api/auth/me/profile-photo', {
+      method: 'PUT',
+      body: { data_url: pngDataUrl },
+      cookie: agentCookie,
+    });
+    assert.equal(uploadedPhoto.status, 200);
+    assert.equal(uploadedPhoto.body.data.profile_photo_data_url, pngDataUrl);
+
+    const replacedPhoto = await request('/api/auth/me/profile-photo', {
+      method: 'PUT',
+      body: { data_url: jpegDataUrl },
+      cookie: agentCookie,
+    });
+    assert.equal(replacedPhoto.status, 200);
+    assert.equal(replacedPhoto.body.data.profile_photo_data_url, jpegDataUrl);
+
+    const agentPhotoAfterLogin = await request('/api/auth/me', { cookie: agentCookie });
+    assert.equal(agentPhotoAfterLogin.body.data.profile_photo_data_url, jpegDataUrl);
+    const adminPhoto = await request('/api/auth/me', { cookie: adminCookie });
+    assert.equal(adminPhoto.body.data.profile_photo_data_url, null);
+
+    const removedPhoto = await request('/api/auth/me/profile-photo', {
+      method: 'DELETE',
+      cookie: agentCookie,
+    });
+    assert.equal(removedPhoto.status, 200);
+    assert.equal(removedPhoto.body.data.profile_photo_data_url, null);
+  } finally {
+    app.locals.db.prepare('UPDATE users SET profile_photo_data = ?, profile_photo_mime = ? WHERE id = ?')
+      .run(savedProfilePhoto.profile_photo_data, savedProfilePhoto.profile_photo_mime, photoUserId);
+  }
+  const adminUsers = await request('/api/users?limit=100', { cookie: adminCookie });
+  assert.equal(adminUsers.status, 200);
+  const agentSignupRequests = await request('/api/signup-requests', { cookie: agentCookie });
+  assert.equal(agentSignupRequests.status, 403);
+  const pendingSignupRequests = await request('/api/signup-requests?status=PENDING&limit=100', { cookie: adminCookie });
+  assert.equal(pendingSignupRequests.status, 200);
+  const signupRequestId = app.locals.db.prepare('SELECT id FROM signup_requests WHERE username = ?').get('signup.smoke').id;
+  assert.ok(pendingSignupRequests.body.data.some((item) => item.id === signupRequestId));
+  const invalidSignupApproval = await request(`/api/signup-requests/${signupRequestId}/approve`, {
+    method: 'POST',
+    body: { role: 'NOT_A_ROLE' },
+    cookie: adminCookie,
+  });
+  assert.equal(invalidSignupApproval.status, 400);
+  assert.equal(app.locals.db.prepare('SELECT status FROM signup_requests WHERE id = ?').get(signupRequestId).status, 'PENDING');
+  assert.equal(app.locals.db.prepare('SELECT id FROM users WHERE username = ?').get('signup.smoke'), undefined);
+  const approvedSignup = await request(`/api/signup-requests/${signupRequestId}/approve`, {
+    method: 'POST',
+    body: { role: 'WAREHOUSE' },
+    cookie: adminCookie,
+  });
+  assert.equal(approvedSignup.status, 201);
+  assert.equal(approvedSignup.body.data.role, 'WAREHOUSE');
+  assert.equal(approvedSignup.body.data.is_active, true);
+  assert.equal(app.locals.db.prepare('SELECT status FROM signup_requests WHERE id = ?').get(signupRequestId).status, 'APPROVED');
+  const approvedSignupLogin = await login('signup.smoke', 'signup1234');
+  assert.ok(approvedSignupLogin);
+
+  const declinedSignup = await request('/api/auth/signup', {
+    method: 'POST',
+    body: { username: 'signup.declined.smoke', full_name: 'Declined Signup Smoke', password: 'signup1234' },
+  });
+  assert.equal(declinedSignup.status, 201);
+  const declinedSignupId = app.locals.db.prepare('SELECT id FROM signup_requests WHERE username = ?').get('signup.declined.smoke').id;
+  const declineResult = await request(`/api/signup-requests/${declinedSignupId}/decline`, {
+    method: 'POST',
+    body: {},
+    cookie: adminCookie,
+  });
+  assert.equal(declineResult.status, 200);
+  assert.equal(declineResult.body.data.status, 'DECLINED');
+  assert.equal(app.locals.db.prepare('SELECT id FROM users WHERE username = ?').get('signup.declined.smoke'), undefined);
+  const declinedSignupLogin = await request('/api/auth/login', {
+    method: 'POST',
+    body: { username: 'signup.declined.smoke', password: 'signup1234' },
+  });
+  assert.equal(declinedSignupLogin.status, 403);
+  assert.equal(declinedSignupLogin.body.error.code, 'SIGNUP_DECLINED');
 
   const cancelBody = { customer_id: 1, items: [{ product_id: simpleProduct.id, qty: 1 }] };
   const cancelSubmit = await request('/api/orders', { method: 'POST', body: cancelBody, cookie: agentCookie, headers: { 'Idempotency-Key': crypto.randomUUID() } });
@@ -102,9 +301,43 @@ async function main() {
   const intake = await request('/api/intake/parse', { method: 'POST', body: { raw_text: '1 case cola' }, cookie: agentCookie });
   assert.equal(intake.status, 501);
 
+  const updatedSignupUser = await request(`/api/users/${approvedSignup.body.data.id}`, {
+    method: 'PATCH',
+    body: { full_name: 'Signup Smoke Updated', role: 'MANAGER' },
+    cookie: adminCookie,
+  });
+  assert.equal(updatedSignupUser.status, 200);
+  assert.equal(updatedSignupUser.body.data.full_name, 'Signup Smoke Updated');
+  assert.equal(updatedSignupUser.body.data.role, 'MANAGER');
+
+  const agentId = agentIdentity.body.data.id;
+  const ownedOrderCount = app.locals.db.prepare('SELECT COUNT(*) AS count FROM orders WHERE agent_id = ?').get(agentId).count;
+  const ownedOrderAuditCount = app.locals.db.prepare(`SELECT COUNT(*) AS count FROM audit_log
+    WHERE entity_type = 'ORDER' AND entity_id IN (SELECT id FROM orders WHERE agent_id = ?)`).get(agentId).count;
+  assert.ok(ownedOrderCount > 0);
+  assert.ok(ownedOrderAuditCount > 0);
+  const deactivatedAgent = await request(`/api/users/${agentId}`, {
+    method: 'PATCH',
+    body: { is_active: false },
+    cookie: adminCookie,
+  });
+  assert.equal(deactivatedAgent.status, 200);
+  assert.equal(deactivatedAgent.body.data.is_active, false);
+  const disabledAgentLogin = await request('/api/auth/login', {
+    method: 'POST',
+    body: { username: 'agent1', password: 'agent1234' },
+  });
+  assert.equal(disabledAgentLogin.status, 403);
+  assert.equal(disabledAgentLogin.body.error.code, 'ACCOUNT_DISABLED');
+  const disabledAgentSession = await request('/api/auth/me', { cookie: agentCookie });
+  assert.equal(disabledAgentSession.status, 403);
+  assert.equal(app.locals.db.prepare('SELECT COUNT(*) AS count FROM orders WHERE agent_id = ?').get(agentId).count, ownedOrderCount);
+  assert.equal(app.locals.db.prepare(`SELECT COUNT(*) AS count FROM audit_log
+    WHERE entity_type = 'ORDER' AND entity_id IN (SELECT id FROM orders WHERE agent_id = ?)`).get(agentId).count, ownedOrderAuditCount);
+
   console.log(JSON.stringify({
     passed: true,
-    checks: ['auth', 'product-read', 'idempotent-submit', 'approval', 'pick-pack-dispatch', 'return-restock', 'cancel-release', 'insufficient-stock-replay', 'm6-stub'],
+    checks: ['auth', 'signup-pending', 'signup-admin-approval-decline', 'admin-user-edit-deactivation', 'profile-photo-self-service', 'role-access', 'agent-order-scope', 'product-read', 'idempotent-submit', 'approval', 'pick-pack-dispatch', 'return-restock', 'cancel-release', 'insufficient-stock-replay', 'm6-stub'],
   }, null, 2));
   await new Promise((resolve) => server.close(resolve));
   app.locals.db.close();

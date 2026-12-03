@@ -50,6 +50,35 @@ async function main() {
   assert.equal(login.status, 200);
   assert.ok(login.cookie);
 
+  const db = app.locals.db;
+  const managerId = db.prepare('SELECT id FROM users WHERE username = ?').get('manager1').id;
+  const insertCase = db.prepare(`INSERT INTO feedback_cases (created_by, case_type, priority, status, description)
+    VALUES (?, 'OTHER', ?, ?, ?)`);
+  const feedbackFixtureIds = [];
+  try {
+    const activeCaseId = Number(insertCase.run(managerId, 'LOW', 'OPEN', 'phase1 feedback filter test').lastInsertRowid);
+    feedbackFixtureIds.push(activeCaseId);
+    const closedCaseId = Number(insertCase.run(managerId, 'URGENT', 'CLOSED', 'phase1 feedback filter test').lastInsertRowid);
+    feedbackFixtureIds.push(closedCaseId);
+    const inProgressCaseId = Number(insertCase.run(managerId, 'MEDIUM', 'IN_PROGRESS', 'phase1 feedback progress test').lastInsertRowid);
+    feedbackFixtureIds.push(inProgressCaseId);
+
+    const queue = await request('/api/feedback-cases?status=OPEN%2CIN_PROGRESS&q=phase1%20feedback%20filter%20test&limit=1', { cookie: login.cookie });
+    assert.equal(queue.status, 200);
+    assert.equal(queue.body.meta.total, 1);
+    assert.equal(queue.body.data[0].id, activeCaseId);
+    assert.equal(['OPEN', 'IN_PROGRESS'].includes(queue.body.data[0].status), true);
+
+    const activeCases = await request('/api/feedback-cases?status=OPEN%2CIN_PROGRESS&q=phase1%20feedback&limit=10', { cookie: login.cookie });
+    assert.deepEqual(new Set(activeCases.body.data.map((item) => item.id)), new Set([activeCaseId, inProgressCaseId]));
+    const history = await request('/api/feedback-cases?status=RESOLVED%2CCLOSED&q=phase1%20feedback%20filter%20test&limit=10', { cookie: login.cookie });
+    assert.deepEqual(history.body.data.map((item) => item.id), [closedCaseId]);
+  } finally {
+    if (feedbackFixtureIds.length) {
+      db.prepare(`DELETE FROM feedback_cases WHERE id IN (${feedbackFixtureIds.map(() => '?').join(', ')})`).run(...feedbackFixtureIds);
+    }
+  }
+
   const checks = [
     ['/api/analytics/overview', (body) => Boolean(body.revenue_cents && body.period)],
     ['/api/analytics/movers', (body) => Array.isArray(body.fast) && Array.isArray(body.slow)],
@@ -81,7 +110,7 @@ async function main() {
 
   console.log(JSON.stringify({
     passed: true,
-    checks: ['kpis', 'movers', 'sales-trend', 'abc-pareto', 'days-of-stock', 'unmet-demand', 'returns-by-reason', 'alerts', 'todays-actions', 'sse-event-bus'],
+    checks: ['feedback-status-queue-and-history', 'feedback-filter-before-limit', 'kpis', 'movers', 'sales-trend', 'abc-pareto', 'days-of-stock', 'unmet-demand', 'returns-by-reason', 'alerts', 'todays-actions', 'sse-event-bus'],
   }, null, 2));
   await new Promise((resolve) => server.close(resolve));
   app.locals.db.close();

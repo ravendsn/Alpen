@@ -40,9 +40,10 @@ router.get('/feedback-cases', requireRole('OFFICE', 'WAREHOUSE', 'MANAGER', 'ADM
     const { page, limit, offset } = parsePagination(req.query);
     const where = [];
     const params = [];
-    if (req.query.status) {
-      if (!FEEDBACK_STATUSES.includes(String(req.query.status))) throw validationError([{ field: 'status', message: 'invalid feedback status' }]);
-      where.push('f.status = ?'); params.push(String(req.query.status));
+    if (req.query.status !== undefined) {
+      const statuses = [...new Set(String(req.query.status).split(',').map((status) => status.trim().toUpperCase()))];
+      if (!statuses.length || statuses.some((status) => !FEEDBACK_STATUSES.includes(status))) throw validationError([{ field: 'status', message: 'invalid feedback status' }]);
+      where.push(`f.status IN (${statuses.map(() => '?').join(', ')})`); params.push(...statuses);
     }
     if (req.query.priority) {
       if (!FEEDBACK_PRIORITIES.includes(String(req.query.priority))) throw validationError([{ field: 'priority', message: 'invalid feedback priority' }]);
@@ -156,7 +157,7 @@ router.get('/pick-lists', requireRole('WAREHOUSE', 'OFFICE', 'MANAGER', 'ADMIN')
     const rows = req.db.prepare(`SELECT pl.id, pl.order_id, o.order_no, c.name AS customer_name,
       pl.status, pl.generated_by, pl.generated_at, pl.packed_by, pl.packed_at
       FROM pick_lists pl JOIN orders o ON o.id = pl.order_id JOIN customers c ON c.id = o.customer_id
-      ${clause} ORDER BY pl.generated_at DESC LIMIT ? OFFSET ?`).all(...params, limit, offset);
+      ${clause} ORDER BY pl.generated_at DESC, pl.id DESC LIMIT ? OFFSET ?`).all(...params, limit, offset);
     return sendData(res, rows, 200, { page, limit, total });
   } catch (error) { return next(error); }
 });
