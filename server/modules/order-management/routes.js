@@ -17,6 +17,22 @@ const { processSubmit, getOrder, getOrderRecord, cancelOrder } = require('./serv
 const router = express.Router();
 router.use(authenticate({ secret: env.sessionSecret }));
 
+function requireEmail(value) {
+  const email = requireText(value, 'email', { max: 254 }).toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    throw validationError([{ field: 'email', message: 'must be a valid email address' }]);
+  }
+  return email;
+}
+
+function requireContactNo(value) {
+  const contactNo = requireText(value, 'contact_no', { max: 50 });
+  if (!/^[0-9+()\-\s]{5,50}$/.test(contactNo)) {
+    throw validationError([{ field: 'contact_no', message: 'must contain only phone number characters' }]);
+  }
+  return contactNo;
+}
+
 function ensureOrderScope(req, order) {
   if (!order) throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Order not found');
   if (req.user.role === 'AGENT' && order.agent_id !== req.user.id) throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Order not found');
@@ -28,10 +44,10 @@ router.get('/customers', requireRole('AGENT', 'OFFICE', 'MANAGER', 'ADMIN'), (re
     const q = req.query.q ? `%${String(req.query.q).trim()}%` : null;
     const where = ['is_active = 1'];
     const params = [];
-    if (q) { where.push('(name LIKE ? OR contact_no LIKE ?)'); params.push(q, q); }
+    if (q) { where.push('(name LIKE ? OR email LIKE ? OR contact_no LIKE ?)'); params.push(q, q, q); }
     const clause = `WHERE ${where.join(' AND ')}`;
     const total = req.db.prepare(`SELECT COUNT(*) AS total FROM customers ${clause}`).get(...params).total;
-    const rows = req.db.prepare(`SELECT id, name, customer_type, contact_no, address, is_active, created_at
+    const rows = req.db.prepare(`SELECT id, name, email, customer_type, contact_no, address, is_active, created_at
       FROM customers ${clause} ORDER BY name LIMIT ? OFFSET ?`).all(...params, limit, offset).map((row) => ({ ...row, is_active: Boolean(row.is_active) }));
     return sendData(res, rows, 200, { page, limit, total });
   } catch (error) { return next(error); }
@@ -40,11 +56,12 @@ router.get('/customers', requireRole('AGENT', 'OFFICE', 'MANAGER', 'ADMIN'), (re
 router.post('/customers', requireRole('AGENT', 'OFFICE', 'ADMIN'), requireJsonBody, (req, res, next) => {
   try {
     const name = requireText(req.body?.name, 'name', { max: 200 });
+    const email = requireEmail(req.body?.email);
     const customerType = req.body?.customer_type === undefined ? null : requireText(req.body.customer_type, 'customer_type', { max: 100 });
-    const contactNo = req.body?.contact_no === undefined ? null : requireText(req.body.contact_no, 'contact_no', { max: 50 });
+    const contactNo = req.body?.contact_no === undefined ? null : requireContactNo(req.body.contact_no);
     const address = req.body?.address === undefined ? null : requireText(req.body.address, 'address', { max: 300 });
-    const result = req.db.prepare('INSERT INTO customers (name, customer_type, contact_no, address) VALUES (?, ?, ?, ?)').run(name, customerType, contactNo, address);
-    const customer = req.db.prepare('SELECT id, name, customer_type, contact_no, address, is_active, created_at FROM customers WHERE id = ?').get(result.lastInsertRowid);
+    const result = req.db.prepare('INSERT INTO customers (name, email, customer_type, contact_no, address) VALUES (?, ?, ?, ?, ?)').run(name, email, customerType, contactNo, address);
+    const customer = req.db.prepare('SELECT id, name, email, customer_type, contact_no, address, is_active, created_at FROM customers WHERE id = ?').get(result.lastInsertRowid);
     recordAudit(req.db, { actorUserId: req.user.id, action: 'CUSTOMER_CREATED', entityType: 'CUSTOMER', entityId: customer.id, after: customer });
     return sendData(res, { ...customer, is_active: Boolean(customer.is_active) }, 201);
   } catch (error) { return next(error); }
@@ -58,8 +75,9 @@ router.patch('/customers/:id', requireRole('OFFICE', 'ADMIN'), requireJsonBody, 
     const fields = [];
     const params = [];
     for (const [key, max] of [['name', 200], ['customer_type', 100], ['contact_no', 50], ['address', 300]]) {
-      if (req.body[key] !== undefined) fields.push(`${key} = ?`), params.push(req.body[key] === null ? null : requireText(req.body[key], key, { max }));
+      if (req.body[key] !== undefined) fields.push(`${key} = ?`), params.push(req.body[key] === null ? null : key === 'contact_no' ? requireContactNo(req.body[key]) : requireText(req.body[key], key, { max }));
     }
+    if (req.body.email !== undefined) fields.push('email = ?'), params.push(requireEmail(req.body.email));
     if (req.body.is_active !== undefined) {
       if (typeof req.body.is_active !== 'boolean') throw validationError([{ field: 'is_active', message: 'must be boolean' }]);
       fields.push('is_active = ?'); params.push(req.body.is_active ? 1 : 0);

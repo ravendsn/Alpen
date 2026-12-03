@@ -18,7 +18,7 @@ function now() {
 }
 
 function getOrder(db, orderId) {
-  const row = db.prepare(`SELECT o.*, c.name AS customer_name, c.customer_type,
+  const row = db.prepare(`SELECT o.*, c.name AS customer_name, c.email AS customer_email, c.customer_type,
       u.full_name AS agent_name, u.username AS agent_username
     FROM orders o JOIN customers c ON c.id = o.customer_id
     JOIN users u ON u.id = o.agent_id WHERE o.id = ?`).get(orderId);
@@ -42,7 +42,7 @@ function getOrder(db, orderId) {
   return {
     id: row.id,
     order_no: row.order_no,
-    customer: { id: row.customer_id, name: row.customer_name, customer_type: row.customer_type },
+    customer: { id: row.customer_id, name: row.customer_name, email: row.customer_email, customer_type: row.customer_type },
     agent: { id: row.agent_id, username: row.agent_username, full_name: row.agent_name },
     channel: row.channel,
     status: row.status,
@@ -108,7 +108,7 @@ function getOrder(db, orderId) {
 }
 
 function getOrderRecord(db, orderId) {
-  return db.prepare(`SELECT o.*, c.name AS customer_name, u.full_name AS agent_name
+  return db.prepare(`SELECT o.*, c.name AS customer_name, c.email AS customer_email, u.full_name AS agent_name
     FROM orders o JOIN customers c ON c.id = o.customer_id JOIN users u ON u.id = o.agent_id
     WHERE o.id = ?`).get(orderId);
 }
@@ -117,8 +117,11 @@ function validateOrderInput(db, body) {
   if (!body || !Array.isArray(body.items) || body.items.length < 1 || body.items.length > 50) {
     throw new AppError(400, ERROR_CODES.VALIDATION_ERROR, 'Request validation failed', [{ field: 'items', message: 'must contain 1 to 50 lines' }]);
   }
-  const customer = db.prepare('SELECT id, name, customer_type FROM customers WHERE id = ? AND is_active = 1').get(body.customer_id);
+  const customer = db.prepare('SELECT id, name, email, customer_type FROM customers WHERE id = ? AND is_active = 1').get(body.customer_id);
   if (!customer) throw new AppError(422, ERROR_CODES.CUSTOMER_INACTIVE, 'Customer is not active or does not exist');
+  if (!customer.email || !String(customer.email).trim()) {
+    throw new AppError(422, ERROR_CODES.VALIDATION_ERROR, 'Customer email is required before submitting an order', [{ field: 'customer_id', message: 'customer must have an email address' }]);
+  }
   const channel = body.channel === undefined ? 'WEB' : body.channel;
   if (!['WEB', 'PASTE'].includes(channel)) throw new AppError(400, ERROR_CODES.VALIDATION_ERROR, 'Request validation failed', [{ field: 'channel', message: 'must be WEB or PASTE' }]);
   const seen = new Set();

@@ -1,0 +1,11 @@
+{
+ "page": "public/index.html",
+ "url": null,
+ "root": null,
+ "kind": "software",
+ "category": "real-time order operations software",
+ "primary": "Open the workspace",
+ "rounds": 3,
+ "start": "2026-12-01T23:40:50.424Z",
+ "by": "gate.mjs --start"
+}

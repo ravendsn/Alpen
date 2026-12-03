@@ -20,18 +20,18 @@ const products = [
 ];
 
 const customers = [
-  ['Aling Nena Sari-Sari Store', 'Sari-sari store', '09170000001', 'Batangas City'],
-  ['Lakeside Minimart', 'Minimart', '09170000002', 'Lipa City'],
-  ['The Daily Grind Cafe', 'Cafe', '09170000003', 'Malvar'],
-  ['Cornerstone Restaurant', 'Restaurant', '09170000004', 'Tanauan'],
-  ['Fresh Stop Grocery', 'Grocery', '09170000005', 'Sto. Tomas'],
-  ['Bayside Hotel', 'Hotel', '09170000006', 'Nasugbu'],
-  ['Campus Canteen', 'Canteen', '09170000007', 'Batangas City'],
-  ['Highway 5 Convenience', 'Convenience store', '09170000008', 'Ibaan'],
-  ['Sunrise Bakery', 'Bakery', '09170000009', 'Rosario'],
-  ['Green Valley Resort', 'Resort', '09170000010', 'Mabini'],
-  ['Public Market Stall 18', 'Market stall', '09170000011', 'Balayan'],
-  ['Northpoint Pharmacy Cafe', 'Cafe', '09170000012', 'Taal'],
+  ['Aling Nena Sari-Sari Store', 'orders.alingnena@example.com', 'Sari-sari store', '09170000001', 'Batangas City'],
+  ['Lakeside Minimart', 'orders.lakeside@example.com', 'Minimart', '09170000002', 'Lipa City'],
+  ['The Daily Grind Cafe', 'orders.dailygrind@example.com', 'Cafe', '09170000003', 'Malvar'],
+  ['Cornerstone Restaurant', 'orders.cornerstone@example.com', 'Restaurant', '09170000004', 'Tanauan'],
+  ['Fresh Stop Grocery', 'orders.freshstop@example.com', 'Grocery', '09170000005', 'Sto. Tomas'],
+  ['Bayside Hotel', 'orders.bayside@example.com', 'Hotel', '09170000006', 'Nasugbu'],
+  ['Campus Canteen', 'orders.campus@example.com', 'Canteen', '09170000007', 'Batangas City'],
+  ['Highway 5 Convenience', 'orders.highway5@example.com', 'Convenience store', '09170000008', 'Ibaan'],
+  ['Sunrise Bakery', 'orders.sunrise@example.com', 'Bakery', '09170000009', 'Rosario'],
+  ['Green Valley Resort', 'orders.greenvalley@example.com', 'Resort', '09170000010', 'Mabini'],
+  ['Public Market Stall 18', 'orders.market18@example.com', 'Market stall', '09170000011', 'Balayan'],
+  ['Northpoint Pharmacy Cafe', 'orders.northpoint@example.com', 'Cafe', '09170000012', 'Taal'],
 ];
 
 const users = [
@@ -81,7 +81,7 @@ function seed() {
       userIds.set(username, Number(result.lastInsertRowid));
     }
 
-    const insertCustomer = db.prepare('INSERT INTO customers (name, customer_type, contact_no, address) VALUES (?, ?, ?, ?)');
+    const insertCustomer = db.prepare('INSERT INTO customers (name, email, customer_type, contact_no, address) VALUES (?, ?, ?, ?, ?)');
     const customerIds = customers.map((customer) => Number(insertCustomer.run(...customer).lastInsertRowid));
 
     const insertProduct = db.prepare('INSERT INTO products (sku, name, category, unit, unit_price_cents, reorder_level) VALUES (?, ?, ?, ?, ?, ?)');

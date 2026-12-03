@@ -1,0 +1,60 @@
+{
+ "start": "2026-12-01T23:40:50.424Z",
+ "round": 0,
+ "idle": 0,
+ "errors": 1,
+ "status": "error",
+ "history": [
+  {
+   "at": "2026-12-01T23:43:56.173Z",
+   "mode": "manual",
+   "status": "error",
+   "fails": 0,
+   "round": 0,
+   "reused": false,
+   "stopHookActive": false
+  }
+ ],
+ "max": 3,
+ "marker": {
+  "page": "public/index.html",
+  "url": null,
+  "root": null,
+  "kind": "software",
+  "category": "real-time order operations software",
+  "primary": "Open the workspace",
+  "rounds": 3,
+  "start": "2026-12-01T23:40:50.424Z",
+  "by": "gate.mjs --start"
+ },
+ "manual": true,
+ "fp": "4d1aa73be20c77f3",
+ "page": "public/index.html",
+ "found": {
+  "fails": [],
+  "warns": [
+   {
+    "check": "copy-numbered",
+    "msg": "6 step numbers",
+    "fix": "number only steps that happen in order (references/copy-tells.md)",
+    "widths": [],
+    "from": "copy",
+    "where": "(the copy)",
+    "exact": false
+   }
+  ],
+  "crashed": [
+   "consistency.mjs gave no report (exit 1: Error: Chrome exited early (4294930433))",
+   "check.mjs could not run (exit 2: check: Chrome did not start)"
+  ],
+  "seconds": {
+   "consistency": 1,
+   "layout": 15
+  }
+ },
+ "open": [],
+ "waived": [],
+ "warnCount": 1,
+ "note": "consistency.mjs gave no report (exit 1: Error: Chrome exited early (4294930433)); check.mjs could not run (exit 2: check: Chrome did not start)",
+ "at": "2026-12-01T23:43:56.174Z"
+}
