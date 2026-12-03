@@ -24,8 +24,24 @@ CREATE TABLE users (
   role          TEXT    NOT NULL
                 CHECK (role IN ('AGENT','OFFICE','WAREHOUSE','MANAGER','ADMIN')),
   is_active     INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0,1)),
+  profile_photo_data BLOB,
+  profile_photo_mime TEXT,
   created_at    TEXT    NOT NULL DEFAULT (datetime('now'))
 );
+
+CREATE TABLE signup_requests (
+  id            INTEGER PRIMARY KEY,
+  username      TEXT    NOT NULL UNIQUE,
+  full_name     TEXT    NOT NULL,
+  password_hash TEXT    NOT NULL,
+  status        TEXT    NOT NULL DEFAULT 'PENDING'
+                CHECK (status IN ('PENDING','APPROVED','DECLINED')),
+  created_at    TEXT    NOT NULL DEFAULT (datetime('now')),
+  decided_at    TEXT,
+  decided_by    INTEGER REFERENCES users(id)
+);
+
+CREATE INDEX idx_signup_requests_status ON signup_requests(status, created_at);
 
 -- Tunable business rules (no code change needed to adjust thresholds).
 CREATE TABLE settings (
