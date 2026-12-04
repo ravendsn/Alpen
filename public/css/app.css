@@ -65,14 +65,15 @@ body.cursor-active .cursor-glow { opacity: 1; }
 .login-aside > *:not(.login-aside-image) { position: relative; z-index: 1; }
 .main-column { background: radial-gradient(circle at 85% 0%, rgba(139,185,217,.08), transparent 28%), var(--canvas); }
 .topbar { padding-inline: clamp(20px, 3vw, 44px); }
-.topbar-profile { display: inline-flex; align-items: center; gap: 9px; min-height: 40px; border: 1px solid var(--hairline); border-radius: 12px; padding: 4px 10px 4px 5px; background: rgba(255,255,255,.035); color: var(--ink); text-align: left; }
-.topbar-profile small { display: block; color: var(--ink-subtle); font-size: 10px; }
-.topbar-profile strong { display: block; font-size: 11px; }
+.sidebar-profile { display: flex; width: 100%; align-items: center; gap: 9px; min-height: 44px; border: 1px solid var(--hairline); border-radius: 12px; padding: 6px 9px; background: rgba(255,255,255,.035); color: var(--ink); text-align: left; cursor: pointer; }
+.sidebar-profile strong { display: block; font-size: 11px; }
 .account-menu-wrap { position: relative; }
 .account-menu {
   position: absolute;
-  top: calc(100% + 10px);
-  right: 0;
+  top: auto;
+  right: auto;
+  bottom: calc(100% + 10px);
+  left: 0;
   z-index: 40;
   width: min(300px, calc(100vw - 24px));
   max-height: min(68vh, 480px);
@@ -106,7 +107,7 @@ body.cursor-active .cursor-glow { opacity: 1; }
 .account-menu-action:hover { border-color: var(--hairline); background: rgba(255, 255, 255, .055); }
 .account-menu-action { margin-top: 5px; }
 .account-menu-signout { margin-top: 9px; border-top: 1px solid var(--hairline); border-radius: 0 0 9px 9px; color: #ffb7be; }
-.sidebar-footer { display: none; }
+.sidebar-footer { display: block; }
 .sidebar { padding-bottom: 24px; }
 .view-root { max-width: 1540px; margin: 0 auto; width: 100%; padding: clamp(24px, 4vw, 56px); }
 .panel, .metric-card, .product-card { border-color: var(--hairline); box-shadow: 0 18px 55px rgba(0,0,0,.16); }
@@ -1137,7 +1138,6 @@ textarea:focus-visible {
 .topbar,
 .topbar-actions,
 .event-status,
-.signed-in-card,
 .toolbar,
 .toolbar-actions,
 .section-head,
@@ -1222,6 +1222,7 @@ textarea:focus-visible {
   flex: 1;
 }
 .sidebar-footer {
+  display: block;
   border-top: 1px solid var(--hairline);
   padding-top: 14px;
 }
@@ -1244,13 +1245,6 @@ textarea:focus-visible {
 .status-dot-muted {
   background: var(--ink-tertiary);
   box-shadow: none;
-}
-.signed-in-card {
-  gap: 9px;
-  border: 1px solid var(--hairline);
-  border-radius: 10px;
-  background: rgba(10, 40, 31, 0.72);
-  padding: 9px;
 }
 .avatar {
   display: grid;
@@ -1713,6 +1707,9 @@ td {
 .form-grid .full {
   grid-column: 1 / -1;
 }
+#product-form > .notice.full {
+  margin-top: 12px;
+}
 .field {
   min-width: 0;
 }
@@ -1983,6 +1980,20 @@ td {
   gap: 8px;
   margin-top: auto;
   padding-top: 15px;
+}
+.product-card.is-archived {
+  opacity: 0.78;
+}
+.product-card-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--hairline);
+}
+.product-card-actions .button {
+  min-height: 36px;
 }
 .product-price {
   color: var(--emerald);
@@ -2475,7 +2486,8 @@ td {
     margin-top: 8px;
   }
   .sidebar {
-    position: static;
+    position: relative;
+    z-index: 20;
     width: 100%;
     border-right: 0;
     border-bottom: 1px solid var(--hairline);
@@ -2490,6 +2502,10 @@ td {
   .sidebar-footer {
     border-top: 0;
     padding-top: 10px;
+  }
+  .sidebar-footer .account-menu {
+    top: calc(100% + 10px);
+    bottom: auto;
   }
   .primary-nav {
     display: flex;
@@ -3005,7 +3021,7 @@ body::selection {
   background: rgba(3, 17, 31, 0.88);
 }
 
-.topbar-profile {
+.sidebar-profile {
   border-color: var(--hairline-strong);
   background: rgba(139, 185, 217, 0.06);
 }
@@ -3096,12 +3112,6 @@ td .sub-cell {
     background-position: 100% 28%;
     background-size: 100vw auto;
     opacity: 0.34;
-  }
-  .account-menu-wrap {
-    position: static;
-  }
-  .topbar-profile span:not(.avatar) {
-    display: none;
   }
   .view-root {
     padding: 24px 15px 50px;
@@ -3385,6 +3395,32 @@ tbody tr:hover {
   flex: 0 1 auto;
 }
 
+.product-archive-filter {
+  display: inline-flex;
+  min-height: 40px;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.product-archive-filter input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--emerald);
+}
+.product-image-preview {
+  display: block;
+  width: 160px;
+  height: 120px;
+  margin-top: 12px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  object-fit: contain;
+}
+
 #product-search,
 .product-search-action .search-input {
   box-sizing: border-box;
@@ -3426,6 +3462,8 @@ tbody tr:hover {
 
 .product-thumb {
   display: block;
+  min-width: 0;
+  min-height: 0;
   width: 100%;
   height: 100%;
   object-fit: contain;
@@ -3644,7 +3682,7 @@ tbody tr:hover {
 .status-badge,
 .modal-card,
 .notification-item,
-.topbar-profile {
+.sidebar-profile {
   transition:
     transform 220ms cubic-bezier(0.22, 0.8, 0.2, 1),
     border-color 220ms ease,
@@ -3653,7 +3691,7 @@ tbody tr:hover {
 }
 
 .button:hover:not(:disabled),
-.topbar-profile:hover,
+.sidebar-profile:hover,
 .metric-card:hover,
 .board-card:hover {
   transform: translateY(-2px);
@@ -3978,8 +4016,7 @@ html {
   }
 
   .topbar-actions .icon-button,
-  .topbar-actions .button,
-  .topbar-profile {
+  .topbar-actions .button {
     min-height: 44px;
   }
 
@@ -3987,23 +4024,6 @@ html {
     flex: 1 1 150px;
     min-width: 0;
     width: auto;
-  }
-
-  .topbar-profile {
-    flex: 0 1 auto;
-    min-width: 0;
-    max-width: 100%;
-  }
-
-  .topbar-profile > span:last-child {
-    min-width: 0;
-  }
-
-  .topbar-profile strong,
-  .topbar-profile small {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   .view-root {
@@ -4215,13 +4235,6 @@ html {
     grid-template-columns: 1fr;
   }
 
-  .topbar-profile > span:last-child {
-    display: none;
-  }
-
-  .topbar-profile {
-    padding-right: 5px;
-  }
 }
 
 /* Alpine Kinetic Editorial landing surface. The workspace styles above remain

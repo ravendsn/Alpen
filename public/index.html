@@ -236,10 +236,18 @@
     <div class="sidebar-spacer"></div>
     <div class="sidebar-footer">
       <div class="event-status"><span id="sse-dot" class="status-dot status-dot-muted"></span><span id="sse-label">Live updates offline</span></div>
-      <div class="signed-in-card">
-        <div id="user-avatar" class="avatar" aria-hidden="true"></div>
-        <div class="signed-in-copy"><strong id="user-name">User</strong><span id="user-role">Role</span></div>
-        <button id="logout-button" class="icon-button" type="button" aria-label="Sign out" title="Sign out">↗</button>
+      <div class="account-menu-wrap">
+        <button id="sidebar-profile" class="sidebar-profile" type="button" aria-label="Open account menu" aria-controls="account-menu" aria-expanded="false">
+          <span id="user-avatar" class="avatar" aria-hidden="true"></span>
+          <span class="signed-in-copy"><strong id="user-name">User</strong><span id="user-role">Role</span></span>
+        </button>
+        <div id="account-menu" class="account-menu is-hidden" aria-label="Account controls">
+          <p class="account-menu-heading">Switch account</p>
+          <div id="account-menu-accounts" class="account-menu-accounts"></div>
+          <button class="account-menu-action" type="button" data-manage-profile-photo="true">Manage profile photo</button>
+          <button class="account-menu-action" type="button" data-add-account="true">Add account</button>
+          <button class="account-menu-action account-menu-signout" type="button" data-account-signout="true">Sign out</button>
+        </div>
       </div>
     </div>
   </aside>
@@ -263,16 +271,6 @@
           <div id="notification-center" class="notification-center is-hidden" role="dialog" aria-label="Notifications"></div>
         </div>
         <button id="refresh-button" class="button button-secondary button-compact" type="button">Refresh</button>
-        <div class="account-menu-wrap">
-          <button id="topbar-profile" class="topbar-profile" type="button" aria-label="Open account menu" aria-controls="account-menu" aria-expanded="false"><span id="topbar-avatar" class="avatar" aria-hidden="true"></span><span><strong id="topbar-name">User</strong><small id="topbar-role">Role</small></span></button>
-          <div id="account-menu" class="account-menu is-hidden" aria-label="Account controls">
-            <p class="account-menu-heading">Switch account</p>
-            <div id="account-menu-accounts" class="account-menu-accounts"></div>
-            <button class="account-menu-action" type="button" data-manage-profile-photo="true">Manage profile photo</button>
-            <button class="account-menu-action" type="button" data-add-account="true">Add account</button>
-            <button class="account-menu-action account-menu-signout" type="button" data-account-signout="true">Sign out</button>
-          </div>
-        </div>
       </div>
     </header>
     <main id="view-root" class="view-root" tabindex="-1"></main>
