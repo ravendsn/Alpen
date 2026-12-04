@@ -38,6 +38,13 @@ function ensureCompatibilityMigrations(db) {
   if (userColumns.length && !userColumns.some((column) => column.name === 'profile_photo_mime')) {
     db.exec('ALTER TABLE users ADD COLUMN profile_photo_mime TEXT');
   }
+  const productColumns = db.prepare('PRAGMA table_info(products)').all();
+  if (productColumns.length && !productColumns.some((column) => column.name === 'image_data')) {
+    db.exec('ALTER TABLE products ADD COLUMN image_data BLOB');
+  }
+  if (productColumns.length && !productColumns.some((column) => column.name === 'image_mime')) {
+    db.exec('ALTER TABLE products ADD COLUMN image_mime TEXT');
+  }
   db.exec(`
     CREATE TABLE IF NOT EXISTS signup_requests (
       id INTEGER PRIMARY KEY,

@@ -68,6 +68,15 @@
   }
 
   const money = (cents = 0) => new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP', maximumFractionDigits: 0 }).format(Number(cents) / 100);
+  const pesosToCentavos = (value) => {
+    const match = /^(?:(\d+)(?:\.(\d{0,2}))?|\.(\d{1,2}))$/.exec(String(value ?? '').trim());
+    if (!match) throw new Error('Enter a peso amount with up to two decimal places.');
+    const wholePesos = Number(match[1] || 0);
+    const centavos = wholePesos * 100 + Number((match[2] ?? match[3] ?? '').padEnd(2, '0') || 0);
+    if (!Number.isSafeInteger(centavos)) throw new Error('The price is too large to save safely.');
+    return centavos;
+  };
+  const centavosToPesosInput = (centavos) => (Number(centavos) / 100).toFixed(2);
   const number = (value = 0) => new Intl.NumberFormat('en-PH').format(Number(value));
   const dateTime = (value) => value ? new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value)) : '—';
   const dateOnly = (value) => value ? new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium' }).format(new Date(`${value}T00:00:00Z`)) : '—';
@@ -80,6 +89,19 @@
   const statusBadge = (value) => `<span class="status-badge status-${String(value || '').toLowerCase()}">${escapeHtml(statusLabel(value))}</span>`;
   const slug = (value) => String(value || '').toLowerCase().replace(/[^a-z0-9]+/g, '-');
   const productCategoryClass = (product) => slug(product?.category || 'default');
+  const canManageProducts = () => ['ADMIN', 'OFFICE'].includes(state.user?.role);
+  const canEditProducts = () => state.user?.role === 'ADMIN';
+  const PRODUCT_CATEGORY_SUGGESTIONS = [
+    'Food & Beverage',
+    'Office Supplies',
+    'Hardware & Tools',
+    'Electronics',
+    'Cleaning & Janitorial',
+    'Personal Care',
+    'Packaging',
+    'Other',
+  ];
+  const productCategoryDatalist = () => `<datalist id="product-category-options">${PRODUCT_CATEGORY_SUGGESTIONS.map((category) => `<option value="${escapeHtml(category)}"></option>`).join('')}</datalist>`;
   const PRODUCT_IMAGES = Object.freeze({
     'CLA-15L': './assets/products/cola-15l.jpg',
     'COL-330': './assets/products/cola-330.jpg',
@@ -101,10 +123,21 @@
   }
 
   function productThumb(product, compact = false) {
-    const image = PRODUCT_IMAGES[String(product?.sku || '').toUpperCase()];
+    const image = product?.has_image
+      ? `${API}/products/${Number(product.id)}/image`
+      : PRODUCT_IMAGES[String(product?.sku || '').toUpperCase()];
     if (!image) return productArt(product, compact);
     const size = compact ? 64 : 104;
-    return `<div class="product-thumb-wrap${compact ? ' compact' : ''}"><img class="product-thumb" src="${image}" alt="${escapeHtml(product.name)} product image" width="${size}" height="${size}" loading="lazy" decoding="async" onerror="this.hidden=true;this.nextElementSibling.hidden=false"><span class="product-thumb-fallback" hidden>${productArt(product, compact)}</span></div>`;
+    return `<div class="product-thumb-wrap${compact ? ' compact' : ''}"><img class="product-thumb" src="${escapeHtml(image)}" alt="${escapeHtml(product.name)} product image" width="${size}" height="${size}" loading="lazy" decoding="async" crossorigin="use-credentials" onerror="this.hidden=true;this.nextElementSibling.hidden=false"><span class="product-thumb-fallback" hidden>${productArt(product, compact)}</span></div>`;
+  }
+
+  function readFileAsDataUrl(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(new Error('The image could not be read. Choose another file and try again.'));
+      reader.readAsDataURL(file);
+    });
   }
 
   function showToast(message, tone = 'info') {
@@ -158,9 +191,6 @@
     $('#user-name').textContent = name;
     $('#user-role').textContent = role;
     renderAvatar($('#user-avatar'), state.user.profile_photo_data_url);
-    if ($('#topbar-name')) $('#topbar-name').textContent = name;
-    if ($('#topbar-role')) $('#topbar-role').textContent = role;
-    renderAvatar($('#topbar-avatar'), state.user.profile_photo_data_url);
   }
 
   function rememberedAccounts() {
@@ -192,8 +222,8 @@
   }
   function closeAccountMenu(returnFocus = false) {
     $('#account-menu')?.classList.add('is-hidden');
-    $('#topbar-profile')?.setAttribute('aria-expanded', 'false');
-    if (returnFocus) $('#topbar-profile')?.focus();
+    $('#sidebar-profile')?.setAttribute('aria-expanded', 'false');
+    if (returnFocus) $('#sidebar-profile')?.focus();
   }
   function openLoginScreen() {
     $('#login-title').textContent = 'Step into the clear view.';
@@ -425,8 +455,41 @@
 
   async function renderCustomers(root) { setBreadcrumb('Customers'); const customers = await api('/customers?limit=100'); state.cachedCustomers = customers.value; const canEditCustomer = ['OFFICE', 'ADMIN'].includes(state.user.role); root.innerHTML = shell('Customer directory', 'Sales / customer relationships', 'Keep customer identity flexible as the business grows beyond the demo accounts.', `<section class="panel"><div class="panel-head"><div><h2 class="panel-title">Customers</h2><p class="panel-subtitle">${number(customers.value.length)} active accounts.</p></div><button class="button button-primary button-compact" data-open-customer-modal="true">+ Add customer</button></div><div class="orders-table-wrap"><table><thead><tr><th>Customer</th><th>Email</th><th>Type</th><th>Contact</th><th>Address</th><th></th></tr></thead><tbody>${customers.value.map((customer) => `<tr><td class="strong-cell">${escapeHtml(customer.name)}<span class="sub-cell">#${customer.id}</span></td><td class="${customer.email ? '' : 'customer-email-missing'}">${escapeHtml(customer.email || 'Email needed')}</td><td>${escapeHtml(customer.customer_type || '—')}</td><td>${escapeHtml(customer.contact_no || '—')}</td><td>${escapeHtml(customer.address || '—')}</td><td class="text-right"><button class="button button-secondary button-compact" data-customer-detail="${customer.id}" type="button">View</button>${canEditCustomer ? ` <button class="button button-ghost button-compact" data-edit-customer="${customer.id}" type="button">Edit</button>` : ''}</td></tr>`).join('')}</tbody></table></div></section>`); }
 
-  async function renderProducts(root) { setBreadcrumb(state.view === 'inventory' ? 'Inventory' : 'Product catalog'); const response = await api('/products?limit=100'); const products = response.value; state.cachedProducts = products; root.innerHTML = shell(state.view === 'inventory' ? 'Inventory signal' : 'Product catalog', state.view === 'inventory' ? 'Warehouse / stock context' : 'Catalog / availability', 'Browse products with availability, reserved stock, reorder levels, and pricing before the next handoff.', `<div class="toolbar product-toolbar"><div class="toolbar-actions product-search-action"><input class="search-input" id="product-search" type="search" placeholder="Search products or SKU" aria-label="Search products"></div><div class="toolbar-actions product-toolbar-actions"><span class="status-badge">${number(products.length)} products</span>${canAccessView('agent') ? `<button class="button button-secondary button-compact" data-view="agent" type="button">Build an order</button>` : ''}</div></div><div id="product-grid" class="product-grid">${products.map(productCard).join('')}</div>`); $('#product-search').addEventListener('input', (event) => { const query = event.target.value.toLowerCase(); $('#product-grid').innerHTML = products.filter((product) => `${product.name} ${product.sku} ${product.category}`.toLowerCase().includes(query)).map(productCard).join('') || '<div class="empty-state"><strong>No matching products</strong>Try a different name, SKU, or category.</div>'; }); }
-  function productCard(product) { return `<article class="product-card" data-product-detail="${product.id}">${productThumb(product)}<h3>${escapeHtml(product.name)}</h3><p>${escapeHtml(product.sku)} · ${escapeHtml(product.unit)} · ${escapeHtml(product.category || 'Uncategorized')}</p><div class="product-card-footer"><span class="product-price">${money(product.unit_price_cents)}</span><span class="status-badge ${product.is_below_reorder ? 'status-low_stock' : 'status-approved'}">${number(product.available)} available</span></div></article>`; }
+  async function renderProducts(root) {
+    const isInventory = state.view === 'inventory';
+    const canManage = !isInventory && canManageProducts();
+    const canEdit = !isInventory && canEditProducts();
+    setBreadcrumb(isInventory ? 'Inventory' : 'Product catalog');
+    let products = (await api('/products?is_active=true&limit=100')).value;
+    state.cachedProducts = products;
+    root.innerHTML = shell(
+      isInventory ? 'Inventory signal' : 'Product catalog',
+      isInventory ? 'Warehouse / stock context' : 'Catalog / availability',
+      'Browse products with availability, reserved stock, reorder levels, and pricing before the next handoff.',
+      `<div class="toolbar product-toolbar"><div class="toolbar-actions product-search-action"><input class="search-input" id="product-search" type="search" placeholder="Search products or SKU" aria-label="Search products"></div><div class="toolbar-actions product-toolbar-actions">${canManage ? '<label class="product-archive-filter"><input id="show-archived-products" type="checkbox"> Show archived</label><button class="button button-primary button-compact" data-open-product-modal="true" type="button">+ Add product</button>' : ''}<span id="product-count" class="status-badge">${number(products.length)} products</span>${canAccessView('agent') ? '<button class="button button-secondary button-compact" data-view="agent" type="button">Build an order</button>' : ''}</div></div><div id="product-grid" class="product-grid">${products.map((product) => productCard(product, canManage, canEdit)).join('')}</div>`,
+    );
+    const updateGrid = () => {
+      const query = $('#product-search').value.trim().toLowerCase();
+      const visible = products.filter((product) => `${product.name} ${product.sku} ${product.category || ''}`.toLowerCase().includes(query));
+      $('#product-count').textContent = `${number(products.length)} products`;
+      $('#product-grid').innerHTML = visible.map((product) => productCard(product, canManage, canEdit)).join('')
+        || `<div class="empty-state"><strong>${query ? 'No matching products' : 'No products yet'}</strong>${query ? 'Try a different name, SKU, or category.' : 'Add a product to get the catalog started.'}</div>`;
+    };
+    $('#product-search').addEventListener('input', updateGrid);
+    $('#show-archived-products')?.addEventListener('change', async (event) => {
+      const active = (await api('/products?is_active=true&limit=100')).value;
+      const archived = event.target.checked ? (await api('/products?is_active=false&limit=100')).value : [];
+      products = [...active, ...archived];
+      state.cachedProducts = products;
+      updateGrid();
+    });
+  }
+
+  function productCard(product, canManage = false, canEdit = false) {
+    const edit = canEdit ? `<button class="button button-secondary button-compact" type="button" data-edit-product="${product.id}">Edit</button>` : '';
+    const archive = canManage ? `<button class="button ${product.is_active ? 'button-danger' : 'button-secondary'} button-compact" type="button" data-set-product-active="${product.id}" data-next-active="${!product.is_active}">${product.is_active ? 'Archive product' : 'Restore product'}</button>` : '';
+    return `<article class="product-card${product.is_active ? '' : ' is-archived'}" data-product-detail="${product.id}">${productThumb(product)}<h3>${escapeHtml(product.name)}</h3><p>${escapeHtml(product.sku)} · ${escapeHtml(product.unit)} · ${escapeHtml(product.category || 'Uncategorized')}</p><div class="product-card-footer"><span class="product-price">${money(product.unit_price_cents)}</span><span class="status-badge ${product.is_active ? (product.is_below_reorder ? 'status-low_stock' : 'status-approved') : 'status-inactive'}">${product.is_active ? `${number(product.available)} available` : 'Archived'}</span></div>${edit || archive ? `<div class="product-card-actions">${edit}${archive}</div>` : ''}</article>`;
+  }
 
   async function renderApprovals(root) { setBreadcrumb('Approval queue'); const approvals = await api('/approvals?status=PENDING'); root.innerHTML = shell('Approval queue', 'Office / exception triage', 'Decide with customer, value, aging, and reservation context instead of a browser prompt.', `<section class="panel"><div class="panel-head"><div><h2 class="panel-title">Pending decisions</h2><p class="panel-subtitle">${number(approvals.value.length)} orders need a decision. Reservation remains active while held.</p></div><span class="status-badge status-pending_approval">Triage first</span></div>${approvals.value.length ? `<div class="table-wrap"><table><thead><tr><th>Order</th><th>Customer</th><th>Reason</th><th>Age</th><th>Value</th><th>Actions</th></tr></thead><tbody>${approvals.value.map((approval) => `<tr data-order-detail="${approval.order_id}"><td class="strong-cell">${escapeHtml(approval.order_no)}<span class="sub-cell">#${approval.order_id}</span></td><td>${escapeHtml(approval.customer_name)}</td><td>${approval.reasons.map((reason) => statusBadge(reason)).join(' ')}</td><td class="${approval.is_aging ? 'low-stock' : ''}">${approval.age_hours}h</td><td>${money(approval.total_cents)}</td><td><div class="inline-actions"><button class="button button-success button-compact" data-approval-action="approve" data-approval-id="${approval.id}" type="button">Approve</button><button class="button button-warning button-compact" data-approval-action="hold" data-approval-id="${approval.id}" type="button">Hold</button><button class="button button-danger button-compact" data-approval-action="reject" data-approval-id="${approval.id}" type="button">Reject</button></div></td></tr>`).join('')}</tbody></table></div>` : '<div class="panel-body"><div class="empty-state"><strong>Queue clear</strong>No pending approvals need your attention.</div></div>'}</section>`); }
 
@@ -703,7 +766,56 @@
   function productPickerCard(product) { return `<button class="product-picker-card" type="button" data-select-product="${product.id}">${productThumb(product)}<h3>${escapeHtml(product.name)}</h3><p>${escapeHtml(product.sku)} · ${number(product.available)} available</p><p class="product-price">${money(product.unit_price_cents)}</p></button>`; }
   function openCustomerModal() { openModal('Add a customer', 'Customer email is required so a receipt can be prepared in one click.', '<form id="customer-form" class="form-grid" novalidate><div class="field full"><label class="field-label" for="customer-name">Customer name *</label><input id="customer-name" name="name" required maxlength="200" autocomplete="organization" data-modal-autofocus></div><div class="field full"><label class="field-label" for="customer-email">Customer email *</label><input id="customer-email" name="email" type="email" required maxlength="254" autocomplete="email" placeholder="orders@customer.example"></div><div class="field"><label class="field-label" for="customer-type">Customer type</label><input id="customer-type" name="customer_type" maxlength="100" placeholder="Restaurant, cafe, minimart"></div><div class="field"><label class="field-label" for="customer-contact">Contact number</label><input id="customer-contact" name="contact_no" maxlength="50" type="tel" inputmode="tel" pattern="[0-9+()\\-\\s]{5,50}" placeholder="+63 917 000 0000"></div><div class="field full"><label class="field-label" for="customer-address">Address</label><textarea id="customer-address" name="address" rows="3" maxlength="300"></textarea></div><p id="customer-error" class="form-error full" role="alert"></p></form>', '<button class="button button-secondary" type="button" data-close-modal="true">Cancel</button><button class="button button-primary" type="submit" form="customer-form">Create customer</button>'); }
   function openCustomerEditModal(customer) { openModal('Update customer', 'Add a valid email before this account can be used for a one-click receipt.', `<form id="customer-edit-form" class="form-grid" data-customer-id="${customer.id}" novalidate><div class="field full"><label class="field-label" for="customer-edit-name">Customer name *</label><input id="customer-edit-name" name="name" required maxlength="200" value="${escapeHtml(customer.name)}" data-modal-autofocus></div><div class="field full"><label class="field-label" for="customer-edit-email">Customer email *</label><input id="customer-edit-email" name="email" type="email" required maxlength="254" value="${escapeHtml(customer.email || '')}" placeholder="orders@customer.example"></div><div class="field"><label class="field-label" for="customer-edit-type">Customer type</label><input id="customer-edit-type" name="customer_type" maxlength="100" value="${escapeHtml(customer.customer_type || '')}"></div><div class="field"><label class="field-label" for="customer-edit-contact">Contact number</label><input id="customer-edit-contact" name="contact_no" maxlength="50" type="tel" inputmode="tel" value="${escapeHtml(customer.contact_no || '')}" placeholder="+63 917 000 0000"></div><div class="field full"><label class="field-label" for="customer-edit-address">Address</label><textarea id="customer-edit-address" name="address" rows="3" maxlength="300">${escapeHtml(customer.address || '')}</textarea></div><p id="customer-edit-error" class="form-error full" role="alert"></p></form>`, '<button class="button button-secondary" type="button" data-close-modal="true">Cancel</button><button class="button button-primary" type="submit" form="customer-edit-form">Save customer</button>'); }
-  function openProductModal() { openModal('Add a product', 'Add catalog identity and starting stock. Stock changes remain owned by the inventory module.', '<form id="product-form" class="form-grid" novalidate><div class="field"><label class="field-label" for="product-sku">SKU *</label><input id="product-sku" required maxlength="50" data-modal-autofocus></div><div class="field"><label class="field-label" for="product-name">Product name *</label><input id="product-name" required maxlength="200"></div><div class="field"><label class="field-label" for="product-category">Category</label><input id="product-category" maxlength="100" placeholder="Soft Drinks"></div><div class="field"><label class="field-label" for="product-unit">Unit *</label><select id="product-unit"><option>CASE</option><option>PACK</option><option>BOTTLE</option></select></div><div class="field"><label class="field-label" for="product-price">Unit price (centavos) *</label><input id="product-price" type="number" min="0" step="1" required></div><div class="field"><label class="field-label" for="product-reorder">Reorder level</label><input id="product-reorder" type="number" min="0" step="1" value="0"></div><div class="field full"><label class="field-label" for="product-stock">Initial stock</label><input id="product-stock" type="number" min="0" step="1" value="0"></div><p id="product-error" class="form-error full" role="alert"></p></form>', '<button class="button button-secondary" type="button" data-close-modal="true">Cancel</button><button class="button button-primary" type="submit" form="product-form">Create product</button>'); }
+  function openProductModal() {
+    const initialStockField = state.user.role === 'ADMIN'
+      ? '<div class="field full"><label class="field-label" for="product-stock">Initial stock</label><input id="product-stock" type="number" min="0" step="1" value="0"></div>'
+      : '<div class="notice full">New products start at zero stock. Warehouse or Admin can receive stock afterward.</div>';
+    openModal(
+      'Add a product',
+      'Add a product image and company-specific product details.',
+      `<form id="product-form" class="form-grid" novalidate>
+        <div class="field full"><label class="field-label" for="product-image-file">Product image *</label><input id="product-image-file" type="file" accept="image/jpeg,image/png,image/webp" required data-modal-autofocus><p class="profile-photo-help">JPEG, PNG, or WebP. Maximum file size: 512 KB.</p><img id="product-image-preview" class="product-image-preview" alt="Product image preview" hidden></div>
+        <div class="field"><label class="field-label" for="product-sku">SKU *</label><input id="product-sku" required maxlength="50"></div>
+        <div class="field"><label class="field-label" for="product-name">Product name *</label><input id="product-name" required maxlength="200"></div>
+        <div class="field full"><label class="field-label" for="product-category">Category</label><input id="product-category" list="product-category-options" maxlength="150" placeholder="Type or choose a category"><p class="profile-photo-help">Suggestions are optional; enter any category that fits your catalog.</p>${productCategoryDatalist()}</div>
+        <div class="field"><label class="field-label" for="product-unit">Stock / selling unit *</label><input id="product-unit" required maxlength="50" placeholder="e.g. box, kg, set, piece"><p class="profile-photo-help">Use the unit your company counts or sells; there are no fixed choices.</p></div>
+        <div class="field"><label class="field-label" for="product-price">Unit price (PHP) *</label><input id="product-price" type="number" min="0" step="0.01" placeholder="e.g. 1000.00" required><p class="profile-photo-help">Enter pesos, with up to two decimal places. 1000 and 1000.00 both mean PHP 1,000.</p></div>
+        <div class="field"><label class="field-label" for="product-reorder">Reorder level</label><input id="product-reorder" type="number" min="0" step="1" value="0"></div>
+        ${initialStockField}
+        <p id="product-error" class="form-error full" role="alert"></p>
+      </form>`,
+      '<button class="button button-secondary" type="button" data-close-modal="true">Cancel</button><button class="button button-primary" type="submit" form="product-form">Create product</button>',
+    );
+  }
+
+  function openProductEditModal(product) {
+    openModal(
+      'Edit product',
+      'Only Admin can update product details. SKU stays fixed so existing orders and stock history remain linked.',
+      `<form id="product-edit-form" class="form-grid" data-product-id="${product.id}" novalidate>
+        <div class="field full"><div class="selected-product">${productThumb(product)}<div class="selected-product-copy"><strong>${escapeHtml(product.name)}</strong><span>${escapeHtml(product.sku)}</span></div></div></div>
+        <div class="field full"><label class="field-label" for="product-edit-image-file">Replace product image (optional)</label><input id="product-edit-image-file" type="file" accept="image/jpeg,image/png,image/webp"><p class="profile-photo-help">JPEG, PNG, or WebP. Maximum file size: 512 KB.</p><img id="product-edit-image-preview" class="product-image-preview" alt="Replacement product image preview" hidden></div>
+        <div class="field"><label class="field-label" for="product-edit-name">Product name *</label><input id="product-edit-name" maxlength="200" value="${escapeHtml(product.name)}" required data-modal-autofocus></div>
+        <div class="field"><label class="field-label" for="product-edit-unit">Stock / selling unit *</label><input id="product-edit-unit" maxlength="50" value="${escapeHtml(product.unit)}" required placeholder="e.g. box, kg, set, piece"></div>
+        <div class="field full"><label class="field-label" for="product-edit-category">Category</label><input id="product-edit-category" list="product-category-options" maxlength="150" value="${escapeHtml(product.category || '')}" placeholder="Type or choose a category"><p class="profile-photo-help">Suggestions are optional; enter any category that fits your catalog.</p>${productCategoryDatalist()}</div>
+        <div class="field"><label class="field-label" for="product-edit-price">Unit price (PHP) *</label><input id="product-edit-price" type="number" min="0" step="0.01" value="${centavosToPesosInput(product.unit_price_cents)}" placeholder="e.g. 1000.00" required><p class="profile-photo-help">Enter pesos, with up to two decimal places. 1000 and 1000.00 both mean PHP 1,000.</p></div>
+        <div class="field"><label class="field-label" for="product-edit-reorder">Reorder level</label><input id="product-edit-reorder" type="number" min="0" step="1" value="${product.reorder_level}"></div>
+        <p id="product-edit-error" class="form-error full" role="alert"></p>
+      </form>`,
+      '<button class="button button-secondary" type="button" data-close-modal="true">Cancel</button><button class="button button-primary" type="submit" form="product-edit-form">Save changes</button>',
+      { wide: true },
+    );
+  }
+
+  function openProductStatusModal(product, nextActive) {
+    const action = nextActive ? 'Restore' : 'Archive';
+    openModal(
+      `${action} ${product.name}?`,
+      nextActive ? 'This product will be available for new orders again.' : 'This product will be hidden from new orders. Existing orders and stock history remain intact.',
+      `<p>${nextActive ? 'Restore' : 'Archive'} <strong>${escapeHtml(product.name)}</strong> (${escapeHtml(product.sku)})?</p>`,
+      `<button class="button button-secondary" type="button" data-close-modal="true">Cancel</button><button class="button ${nextActive ? 'button-primary' : 'button-danger'}" type="button" data-confirm-product-active="${product.id}" data-next-active="${nextActive}">${action} product</button>`,
+    );
+  }
   function openReceipt(order) { const items = order.items || []; const recipient = order.customer?.email || order.customer_email || ''; openModal('Order confirmed', 'Reservation completed. This receipt is ready to print or share.', `<div class="receipt-paper" id="receipt-paper"><p class="caption">ALPEN / OPERATIONS</p><h3>Customer order receipt</h3><div class="receipt-meta"><span>${escapeHtml(order.order_no || 'Order')}</span><span>${dateTime(order.submitted_at || new Date().toISOString())}</span></div><p><strong>${escapeHtml(order.customer?.name || order.customer_name || 'Customer')}</strong><br><span>${escapeHtml(recipient || 'Customer email not available')}</span></p><table class="receipt-table"><tbody>${items.map((item) => `<tr><td>${escapeHtml(item.name || item.product_name)} × ${item.qty}</td><td class="text-right">${money(item.line_total_cents || item.qty * item.unit_price_cents)}</td></tr>`).join('')}</tbody></table><div class="receipt-total"><span>Total</span><span>${money(order.total_cents)}</span></div><p style="margin-bottom:0;font-size:11px">Status: ${statusLabel(order.status || 'SUBMITTED')}. Reservation and approval state are tracked in Alpen.</p></div>`, `<button class="button button-secondary" type="button" data-print-receipt="true">Print receipt</button><button class="button button-primary" type="button" data-email-receipt="${escapeHtml(recipient)}">Email preview</button>`); }
   function openApprovalModal(action, approvalId) { const labels = { approve: ['Approve order', 'Add an optional note before approving the reserved order.'], hold: ['Hold order', 'Keep the reservation active while the team investigates.'], reject: ['Reject order', 'Rejecting releases the active reservation. Record a reason.'] }; const [title, subtitle] = labels[action]; openModal(title, subtitle, `<form id="approval-form" data-approval-action="${action}" data-approval-id="${approvalId}" novalidate><label class="field-label" for="approval-note">Decision note ${action === 'approve' ? '<span class="sub-cell" style="display:inline">optional</span>' : '*'}</label><textarea id="approval-note" rows="4" ${action === 'approve' ? '' : 'required'} data-modal-autofocus>${action === 'approve' ? '' : 'Reviewed in operations workspace'}</textarea><p id="approval-error" class="form-error" role="alert"></p></form>`, `<button class="button button-secondary" type="button" data-close-modal="true">Cancel</button><button class="button ${action === 'approve' ? 'button-success' : action === 'hold' ? 'button-warning' : 'button-danger'}" type="submit" form="approval-form">${title}</button>`); }
   function openCancelModal(orderId) { openModal('Cancel order', 'This releases any active reservation. Add a reason for the audit trail.', `<form id="cancel-form" data-order-id="${orderId}" novalidate><label class="field-label" for="cancel-reason">Cancellation reason *</label><textarea id="cancel-reason" rows="4" required data-modal-autofocus>Customer request</textarea><p id="cancel-error" class="form-error" role="alert"></p></form>`, '<button class="button button-secondary" type="button" data-close-modal="true">Keep order</button><button class="button button-danger" type="submit" form="cancel-form">Cancel order</button>'); }
@@ -814,12 +926,7 @@
         const originalLabel = submitter?.textContent;
         if (submitter) { submitter.disabled = true; submitter.textContent = 'Saving…'; submitter.setAttribute('aria-busy', 'true'); }
         try {
-          const dataUrl = await new Promise((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onload = () => resolve(reader.result);
-            reader.onerror = () => reject(new Error('The image could not be read. Choose another file and try again.'));
-            reader.readAsDataURL(file);
-          });
+          const dataUrl = await readFileAsDataUrl(file);
           const result = await api('/auth/me/profile-photo', { method: 'PUT', body: { data_url: dataUrl } });
           state.user.profile_photo_data_url = result.value.profile_photo_data_url;
           renderUser();
@@ -830,7 +937,76 @@
         }
         return;
       }
-      if (form.id === 'product-form') { await api('/products', { method: 'POST', body: { sku: $('#product-sku').value.trim(), name: $('#product-name').value.trim(), category: $('#product-category').value.trim() || undefined, unit: $('#product-unit').value, unit_price_cents: Number($('#product-price').value), reorder_level: Number($('#product-reorder').value || 0), initial_on_hand: Number($('#product-stock').value || 0) } }); closeModal(); showToast('Product created and stock initialized.', 'success'); await renderView(); return; }
+      if (form.id === 'product-form') {
+        const file = $('#product-image-file').files?.[0];
+        if (!file) { $('#product-error').textContent = 'Choose a JPEG, PNG, or WebP product image.'; return; }
+        if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+          $('#product-error').textContent = 'Choose a JPEG, PNG, or WebP product image.';
+          return;
+        }
+        if (file.size < 1 || file.size > 512 * 1024) {
+          $('#product-error').textContent = 'Choose a product image no larger than 512 KB.';
+          return;
+        }
+        const submitter = event.submitter;
+        if (submitter?.disabled) return;
+        const originalLabel = submitter?.textContent;
+        if (submitter) { submitter.disabled = true; submitter.textContent = 'Saving…'; submitter.setAttribute('aria-busy', 'true'); }
+        try {
+          const imageDataUrl = await readFileAsDataUrl(file);
+          await api('/products', {
+            method: 'POST',
+            body: {
+              sku: $('#product-sku').value.trim(),
+              name: $('#product-name').value.trim(),
+              category: $('#product-category').value.trim() || undefined,
+              unit: $('#product-unit').value,
+              unit_price_cents: pesosToCentavos($('#product-price').value),
+              reorder_level: Number($('#product-reorder').value || 0),
+              initial_on_hand: Number($('#product-stock')?.value || 0),
+              image_data_url: imageDataUrl,
+            },
+          });
+          closeModal();
+          showToast('Product created and stock initialized.', 'success');
+          await renderView();
+        } finally {
+          if (submitter) { submitter.disabled = false; submitter.textContent = originalLabel || 'Create product'; submitter.removeAttribute('aria-busy'); }
+        }
+        return;
+      }
+      if (form.id === 'product-edit-form') {
+        const file = $('#product-edit-image-file').files?.[0];
+        if (file && !['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+          $('#product-edit-error').textContent = 'Choose a JPEG, PNG, or WebP product image.';
+          return;
+        }
+        if (file && (file.size < 1 || file.size > 512 * 1024)) {
+          $('#product-edit-error').textContent = 'Choose a product image no larger than 512 KB.';
+          return;
+        }
+        const submitter = event.submitter;
+        if (submitter?.disabled) return;
+        const originalLabel = submitter?.textContent;
+        if (submitter) { submitter.disabled = true; submitter.textContent = 'Saving…'; submitter.setAttribute('aria-busy', 'true'); }
+        try {
+          const body = {
+            name: $('#product-edit-name').value.trim(),
+            unit: $('#product-edit-unit').value.trim(),
+            category: $('#product-edit-category').value.trim() || null,
+            unit_price_cents: pesosToCentavos($('#product-edit-price').value),
+            reorder_level: Number($('#product-edit-reorder').value || 0),
+          };
+          if (file) body.image_data_url = await readFileAsDataUrl(file);
+          await api(`/products/${form.dataset.productId}`, { method: 'PATCH', body });
+          closeModal();
+          showToast('Product details updated.', 'success');
+          await renderView();
+        } finally {
+          if (submitter) { submitter.disabled = false; submitter.textContent = originalLabel || 'Save changes'; submitter.removeAttribute('aria-busy'); }
+        }
+        return;
+      }
       if (form.id === 'approval-form') { const action = form.dataset.approvalAction; const note = $('#approval-note').value.trim(); if (action !== 'approve' && !note) { $('#approval-error').textContent = 'Add a decision note before continuing.'; return; } await api(`/approvals/${form.dataset.approvalId}/${action}`, { method: 'POST', body: { note: note || undefined } }); closeModal(); showToast({ approve: 'Order approved.', hold: 'Order placed on hold.', reject: 'Order rejected and reservation released.' }[action], 'success'); await renderView(); return; }
       if (form.id === 'cancel-form') { const reason = $('#cancel-reason').value.trim(); if (!reason) { $('#cancel-error').textContent = 'Add a cancellation reason.'; return; } await api(`/orders/${form.dataset.orderId}/cancel`, { method: 'POST', body: { reason } }); closeModal(); showToast('Order cancelled and reservation released.', 'success'); await renderView(); return; }
       if (form.id === 'notice-form') { const note = $('#notice-note').value.trim(); if (!note) { $('#notice-error').textContent = 'Add a short handoff note.'; return; } const item = addNotification('notice.sent', { order_id: Number(form.dataset.orderId), originating_department: ROLE_LABELS[state.user?.role] || 'Operations', department: $('#notice-department').value, delay_reason: $('#notice-delay-reason').value.trim() || note, action_taken: 'Follow-up notice sent', resolution_status: 'Open', note }); closeModal(); showToast('Follow-up added to the notification feed.', 'success'); openFollowUpReport(item); return; }
@@ -893,6 +1069,30 @@
     if (target.dataset.openCustomerModal) { openCustomerModal(); return; }
     if (target.dataset.editCustomer) { const customer = state.cachedCustomers.find((item) => item.id === Number(target.dataset.editCustomer)); if (customer) openCustomerEditModal(customer); return; }
     if (target.dataset.openProductModal) { openProductModal(); return; }
+    if (target.dataset.editProduct !== undefined) {
+      const product = state.cachedProducts.find((item) => item.id === Number(target.dataset.editProduct));
+      if (product && canEditProducts()) openProductEditModal(product);
+      return;
+    }
+    if (target.dataset.setProductActive !== undefined) {
+      const product = state.cachedProducts.find((item) => item.id === Number(target.dataset.setProductActive));
+      if (product) openProductStatusModal(product, target.dataset.nextActive === 'true');
+      return;
+    }
+    if (target.dataset.confirmProductActive !== undefined) {
+      const nextActive = target.dataset.nextActive === 'true';
+      target.disabled = true;
+      try {
+        await api(`/products/${target.dataset.confirmProductActive}`, { method: 'PATCH', body: { is_active: nextActive } });
+        closeModal();
+        showToast(nextActive ? 'Product restored to the catalog.' : 'Product archived. Existing history is preserved.', 'success');
+        await renderView();
+      } catch (error) {
+        target.disabled = false;
+        showToast(error.message, 'error');
+      }
+      return;
+    }
     if (target.dataset.openProductPicker) { openProductPicker(); return; }
     if (target.dataset.openFeedbackModal) { openFeedbackModal(); return; }
     if (target.dataset.openNotice) { openNoticeModal(target.dataset.openNotice); return; }
@@ -1003,7 +1203,7 @@
     if (target.dataset.downloadFollowupReport) { const item = state.notifications.find((notification) => notification.id === target.dataset.downloadFollowupReport); if (item) downloadFollowUpReport(item); return; }
     if (target.dataset.printReceipt) { window.print(); return; }
     if (target.dataset.emailReceipt !== undefined) { const receipt = $('#receipt-paper')?.innerText || ''; const recipient = target.dataset.emailReceipt; if (!recipient) { showToast('This customer has no email address yet.', 'error'); return; } window.location.href = `mailto:${encodeURIComponent(recipient)}?subject=${encodeURIComponent('Alpen order receipt')}&body=${encodeURIComponent(receipt)}`; return; }
-    if (target.id === 'topbar-profile') {
+    if (target.id === 'sidebar-profile') {
       const menu = $('#account-menu');
       const open = menu.classList.contains('is-hidden');
       if (open) { renderAccountMenu(); menu.classList.remove('is-hidden'); target.setAttribute('aria-expanded', 'true'); }
@@ -1014,7 +1214,6 @@
     if (target.dataset.refreshView) { await renderView(); return; }
     if (target.id === 'notification-toggle') { const center = $('#notification-center'); const open = center.classList.toggle('is-hidden') === false; target.setAttribute('aria-expanded', String(open)); if (open) renderNotificationCenter(); return; }
     if (target.id === 'back-button') { const previousView = state.viewHistory.pop(); if (previousView) { state.view = previousView; closeNotificationCenter(); closeModal(); updateBackButton(); await renderView(); } return; }
-    if (target.id === 'logout-button') { await signOut(); return; }
     if (target.id === 'refresh-button') { await renderView(); return; }
   }
 
@@ -1088,6 +1287,33 @@
       passwordToggle.setAttribute('aria-label', isVisible ? 'Hide password' : 'Show password');
     });
     $('#modal-root').addEventListener('submit', handleModalSubmit);
+    $('#modal-root').addEventListener('change', async (event) => {
+      const input = event.target;
+      if (!['product-image-file', 'product-edit-image-file'].includes(input.id)) return;
+      const isEdit = input.id === 'product-edit-image-file';
+      const preview = $(isEdit ? '#product-edit-image-preview' : '#product-image-preview');
+      const error = $(isEdit ? '#product-edit-error' : '#product-error');
+      error.textContent = '';
+      const file = input.files?.[0];
+      if (!file) { preview.hidden = true; preview.removeAttribute('src'); return; }
+      if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+        error.textContent = 'Choose a JPEG, PNG, or WebP product image.';
+        preview.hidden = true;
+        return;
+      }
+      if (file.size < 1 || file.size > 512 * 1024) {
+        error.textContent = 'Choose a product image no larger than 512 KB.';
+        preview.hidden = true;
+        return;
+      }
+      try {
+        preview.src = await readFileAsDataUrl(file);
+        preview.hidden = false;
+      } catch (readError) {
+        error.textContent = readError.message;
+        preview.hidden = true;
+      }
+    });
     document.addEventListener('submit', (event) => { if (event.target.id === 'return-form') submitReturn(event); });
     $('#modal-root').addEventListener('input', (event) => { if (event.target.id !== 'product-picker-search') return; const query = event.target.value.toLowerCase(); $('#product-picker-grid').innerHTML = state.cachedProducts.filter((product) => `${product.name} ${product.sku} ${product.category}`.toLowerCase().includes(query)).map(productPickerCard).join('') || '<div class="empty-state"><strong>No matching products</strong>Try another search.</div>'; });
     document.addEventListener('click', handleClick);

@@ -17,6 +17,7 @@ router.use(auth);
 function productQuery() {
   return `SELECT p.id, p.sku, p.name, p.category, p.unit, p.unit_price_cents,
       p.reorder_level, p.is_active, p.created_at, p.updated_at,
+      CASE WHEN p.image_mime IS NOT NULL THEN 1 ELSE 0 END AS has_image,
       COALESCE(s.on_hand, 0) AS on_hand, COALESCE(s.reserved, 0) AS reserved,
       COALESCE(s.on_hand, 0) - COALESCE(s.reserved, 0) AS available,
       CASE WHEN COALESCE(s.on_hand, 0) - COALESCE(s.reserved, 0) < p.reorder_level THEN 1 ELSE 0 END AS is_below_reorder
@@ -25,11 +26,42 @@ function productQuery() {
 
 function serializeProduct(row) {
   if (!row) return null;
-  return { ...row, is_active: Boolean(row.is_active), is_below_reorder: Boolean(row.is_below_reorder) };
+  return {
+    ...row,
+    is_active: Boolean(row.is_active),
+    has_image: Boolean(row.has_image),
+    is_below_reorder: Boolean(row.is_below_reorder),
+  };
 }
 
 async function findProduct(db, id) {
   return await db.prepare(`${productQuery()} WHERE p.id = ?`).get(id);
+}
+
+function parseProductImage(dataUrl) {
+  if (typeof dataUrl !== 'string' || dataUrl.length > 700000) {
+    throw validationError([{ field: 'image_data_url', message: 'must be an image no larger than 512 KB' }]);
+  }
+  const match = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/]+={0,2})$/.exec(dataUrl);
+  if (!match) {
+    throw validationError([{ field: 'image_data_url', message: 'must be a JPEG, PNG, or WebP data URL' }]);
+  }
+
+  const [, mimeType, encoded] = match;
+  const image = Buffer.from(encoded, 'base64');
+  if (!image.length || image.length > 512 * 1024 || image.toString('base64') !== encoded) {
+    throw validationError([{ field: 'image_data_url', message: 'must be a valid image no larger than 512 KB' }]);
+  }
+  const isPng = mimeType === 'image/png' && image.length >= 8
+    && image.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'));
+  const isJpeg = mimeType === 'image/jpeg' && image.length >= 3
+    && image[0] === 0xff && image[1] === 0xd8 && image[2] === 0xff;
+  const isWebp = mimeType === 'image/webp' && image.length >= 12
+    && image.toString('ascii', 0, 4) === 'RIFF' && image.toString('ascii', 8, 12) === 'WEBP';
+  if (!isPng && !isJpeg && !isWebp) {
+    throw validationError([{ field: 'image_data_url', message: 'image contents do not match the selected image type' }]);
+  }
+  return { image, mimeType };
 }
 
 router.get('/products', async (req, res, next) => {
@@ -50,6 +82,20 @@ router.get('/products', async (req, res, next) => {
   } catch (error) { return next(error); }
 });
 
+router.get('/products/:id/image', async (req, res, next) => {
+  try {
+    const productId = getPositiveId(req.params.id);
+    const product = await req.db.prepare('SELECT image_data, image_mime FROM products WHERE id = ?').get(productId);
+    if (!product || !product.image_data || !product.image_mime) {
+      throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Product image not found');
+    }
+    res.set('Content-Type', product.image_mime);
+    res.set('Cache-Control', 'private, max-age=0, must-revalidate');
+    res.set('X-Content-Type-Options', 'nosniff');
+    return res.send(Buffer.from(product.image_data));
+  } catch (error) { return next(error); }
+});
+
 router.get('/products/:id', async (req, res, next) => {
   try {
     const product = await findProduct(req.db, getPositiveId(req.params.id));
@@ -58,20 +104,26 @@ router.get('/products/:id', async (req, res, next) => {
   } catch (error) { return next(error); }
 });
 
-router.post('/products', requireRole('ADMIN'), requireJsonBody, async (req, res, next) => {
+router.post('/products', requireRole('ADMIN', 'OFFICE'), requireJsonBody, async (req, res, next) => {
   try {
     const sku = requireText(req.body?.sku, 'sku', { max: 50 });
     const name = requireText(req.body?.name, 'name', { max: 200 });
-    const unit = requireText(req.body?.unit, 'unit', { max: 20 }).toUpperCase();
-    const category = req.body?.category === undefined ? null : requireText(req.body.category, 'category', { max: 100 });
+    const unit = requireText(req.body?.unit, 'unit', { max: 50 });
+    const category = req.body?.category === undefined ? null : requireText(req.body.category, 'category', { max: 150 });
     const unitPrice = requireInteger(req.body?.unit_price_cents, 'unit_price_cents', { min: 0 });
     const reorderLevel = req.body?.reorder_level === undefined ? 0 : requireInteger(req.body.reorder_level, 'reorder_level', { min: 0 });
     const initialOnHand = req.body?.initial_on_hand === undefined ? 0 : requireInteger(req.body.initial_on_hand, 'initial_on_hand', { min: 0 });
+    if (req.user.role === 'OFFICE' && initialOnHand > 0) {
+      throw new AppError(403, ERROR_CODES.FORBIDDEN, 'Office users cannot set starting stock');
+    }
+    const { image, mimeType } = parseProductImage(req.body?.image_data_url);
     const product = await transaction(req.db, async (db) => {
       let result;
       try {
         result = await db.prepare(`INSERT INTO products
-          (sku, name, category, unit, unit_price_cents, reorder_level) VALUES (?, ?, ?, ?, ?, ?) RETURNING id`).get(sku, name, category, unit, unitPrice, reorderLevel);
+          (sku, name, category, unit, unit_price_cents, reorder_level, image_data, image_mime)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`)
+          .get(sku, name, category, unit, unitPrice, reorderLevel, image, mimeType);
       } catch (error) {
         if (error.code === '23505' || error.errcode === 2067) throw new AppError(409, ERROR_CODES.DUPLICATE, 'SKU already exists');
         throw error;
@@ -88,33 +140,47 @@ router.post('/products', requireRole('ADMIN'), requireJsonBody, async (req, res,
   } catch (error) { return next(error); }
 });
 
-router.patch('/products/:id', requireRole('ADMIN'), requireJsonBody, async (req, res, next) => {
+router.patch('/products/:id', requireRole('ADMIN', 'OFFICE'), requireJsonBody, async (req, res, next) => {
   try {
     const id = getPositiveId(req.params.id);
-    const before = await findProduct(req.db, id);
-    if (!before) throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Product not found');
-    const fields = [];
-    const params = [];
-    const map = [
-      ['name', 'name', (value) => requireText(value, 'name', { max: 200 })],
-      ['category', 'category', (value) => value === null ? null : requireText(value, 'category', { max: 100 })],
-      ['unit_price_cents', 'unit_price_cents', (value) => requireInteger(value, 'unit_price_cents', { min: 0 })],
-      ['reorder_level', 'reorder_level', (value) => requireInteger(value, 'reorder_level', { min: 0 })],
-    ];
-    for (const [bodyKey, column, parser] of map) {
-      if (req.body[bodyKey] !== undefined) { fields.push(`${column} = ?`); params.push(parser(req.body[bodyKey])); }
+    if (req.user.role === 'OFFICE' && Object.keys(req.body).some((field) => field !== 'is_active')) {
+      throw new AppError(403, ERROR_CODES.FORBIDDEN, 'Office users can only archive or restore products');
     }
-    if (req.body.is_active !== undefined) {
-      if (typeof req.body.is_active !== 'boolean') throw validationError([{ field: 'is_active', message: 'must be boolean' }]);
-      fields.push('is_active = ?'); params.push(req.body.is_active ? 1 : 0);
-    }
-    if (!fields.length) throw validationError([{ field: 'body', message: 'must include an editable field' }]);
-    fields.push("updated_at = CAST(CURRENT_TIMESTAMP AS TEXT)");
-    params.push(id);
-    await req.db.prepare(`UPDATE products SET ${fields.join(', ')} WHERE id = ?`).run(...params);
-    const after = await findProduct(req.db, id);
-    await recordAudit(req.db, { actorUserId: req.user.id, action: 'PRODUCT_UPDATED', entityType: 'PRODUCT', entityId: id, before, after });
-    return sendData(res, serializeProduct(after));
+    const product = await transaction(req.db, async (db) => {
+      const before = await findProduct(db, id);
+      if (!before) throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Product not found');
+      const fields = [];
+      const params = [];
+      const map = [
+        ['name', 'name', (value) => requireText(value, 'name', { max: 200 })],
+        ['category', 'category', (value) => value === null ? null : requireText(value, 'category', { max: 150 })],
+        ['unit', 'unit', (value) => requireText(value, 'unit', { max: 50 })],
+        ['unit_price_cents', 'unit_price_cents', (value) => requireInteger(value, 'unit_price_cents', { min: 0 })],
+        ['reorder_level', 'reorder_level', (value) => requireInteger(value, 'reorder_level', { min: 0 })],
+      ];
+      for (const [bodyKey, column, parser] of map) {
+        if (req.body[bodyKey] !== undefined) { fields.push(`${column} = ?`); params.push(parser(req.body[bodyKey])); }
+      }
+      if (req.body.image_data_url !== undefined) {
+        const { image, mimeType } = parseProductImage(req.body.image_data_url);
+        fields.push('image_data = ?', 'image_mime = ?');
+        params.push(image, mimeType);
+      }
+      if (req.body.is_active !== undefined) {
+        if (typeof req.body.is_active !== 'boolean') throw validationError([{ field: 'is_active', message: 'must be boolean' }]);
+        fields.push('is_active = ?'); params.push(req.body.is_active ? 1 : 0);
+      }
+      if (!fields.length) throw validationError([{ field: 'body', message: 'must include an editable field' }]);
+      fields.push('updated_at = CAST(CURRENT_TIMESTAMP AS TEXT)');
+      params.push(id);
+      await db.prepare(`UPDATE products SET ${fields.join(', ')} WHERE id = ?`).run(...params);
+      const after = await findProduct(db, id);
+      const activeChanged = req.body.is_active !== undefined && Boolean(before.is_active) !== req.body.is_active;
+      const action = activeChanged ? (req.body.is_active ? 'PRODUCT_RESTORED' : 'PRODUCT_ARCHIVED') : 'PRODUCT_UPDATED';
+      await recordAudit(db, { actorUserId: req.user.id, action, entityType: 'PRODUCT', entityId: id, before, after });
+      return after;
+    });
+    return sendData(res, serializeProduct(product));
   } catch (error) { return next(error); }
 });
 

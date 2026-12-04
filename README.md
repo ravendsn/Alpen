@@ -128,17 +128,29 @@ the repository root on port 5500, the app URL is
 `http://localhost:5500/public/index.html` (use your configured port if it
 differs). The client automatically sends API requests to port 3000 for local
 Live Server origins. Do not open the repository root on port 5500; that path
-does not serve the app's `public/` assets. Product cards resolve thumbnails from
+does not serve the app's `public/` assets. Product cards use uploaded product
+images when present, then resolve seeded thumbnails from
 `public/assets/products/` by SKU and fall back to the generated bottle mark if
-an image is missing or fails to load.
+an image is missing or fails to load. Office and Admin users can add products
+with a required JPEG, PNG, or WebP image (up to 512 KB) and archive or restore
+products from Product Catalog. Archiving preserves historical order and stock
+records. Product units are free text rather than a fixed beverage-only list,
+and categories remain flexible with optional cross-industry suggestions. Admin
+users can edit product details and images; product prices are entered in pesos
+(for example, `1000` or `1000.00` means PHP 1,000). The system
+stores prices as integer centavos. Business Signal product revenue charts use
+dispatched order history, so a new product appears after it has recorded sales.
+
 ## Render and Supabase
 
 The Render Blueprint in `render.yaml` deploys Alpen from `main` as a Node web
 service. Set Render Auto-Deploy to **On Commit** to deploy new changes merged
 into `main`.
-Apply the SQL migrations under `supabase/migrations/` to the target Supabase
-project in filename order before the first deploy. They create Alpen's private
-PostgreSQL schema and account-access tables.
+Apply pending SQL migrations under `supabase/migrations/` to the target
+Supabase project in filename order before deploying code that needs them. For
+the product image feature, apply the `product_images` migration before merging
+into an auto-deploying `main` branch. It adds nullable image columns to the
+existing product table.
 
 In Supabase, open **Connect** and choose **Session pooler** on port 5432.
 Supply that URI as Render's `DATABASE_URL`, with the database password

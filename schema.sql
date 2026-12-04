@@ -85,10 +85,12 @@ CREATE TABLE products (
   id               INTEGER PRIMARY KEY,
   sku              TEXT    NOT NULL UNIQUE,
   name             TEXT    NOT NULL,
-  category         TEXT,                            -- Soft Drinks, Water, Juice, Beer...
-  unit             TEXT    NOT NULL,                -- CASE, PACK, BOTTLE: the unit stock is counted AND sold in
+  category         TEXT,
+  unit             TEXT    NOT NULL,                -- Free text: the unit stock is counted and sold in
   unit_price_cents INTEGER NOT NULL CHECK (unit_price_cents >= 0),
   reorder_level    INTEGER NOT NULL DEFAULT 0 CHECK (reorder_level >= 0),
+  image_data      BLOB,
+  image_mime      TEXT,
   is_active        INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0,1)),
   created_at       TEXT    NOT NULL DEFAULT (datetime('now')),
   updated_at       TEXT    NOT NULL DEFAULT (datetime('now'))

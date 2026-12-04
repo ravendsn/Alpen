@@ -129,6 +129,76 @@ async function main() {
   assert.equal(approvals.status, 200);
   const officeStockWrite = await request('/api/stock/adjust', { method: 'POST', cookie: officeCookie });
   assert.equal(officeStockWrite.status, 403);
+  const productImage = `data:image/png;base64,${Buffer.from('89504e470d0a1a0a00000000', 'hex').toString('base64')}`;
+  const incompleteProduct = await request('/api/products', {
+    method: 'POST',
+    body: { sku: `SMOKE-${crypto.randomUUID()}`, name: 'Image Required Smoke', unit: 'CASE', unit_price_cents: 100 },
+    cookie: officeCookie,
+  });
+  assert.equal(incompleteProduct.status, 400);
+  const agentProductCreate = await request('/api/products', {
+    method: 'POST',
+    body: { sku: `SMOKE-${crypto.randomUUID()}`, name: 'Forbidden Smoke', unit: 'CASE', unit_price_cents: 100, image_data_url: productImage },
+    cookie: agentCookie,
+  });
+  assert.equal(agentProductCreate.status, 403);
+  const officeInitialStock = await request('/api/products', {
+    method: 'POST',
+    body: {
+      sku: `SMOKE-${crypto.randomUUID()}`,
+      name: 'Office Stock Guard Smoke',
+      unit: 'CASE',
+      unit_price_cents: 100,
+      initial_on_hand: 1,
+      image_data_url: productImage,
+    },
+    cookie: officeCookie,
+  });
+  assert.equal(officeInitialStock.status, 403);
+  const extendedCategory = 'Multi-company catalog category '.repeat(4).trim();
+  const officeProductCreate = await request('/api/products', {
+    method: 'POST',
+    body: {
+      sku: `SMOKE-${crypto.randomUUID()}`,
+      name: 'Photo Product Smoke',
+      category: extendedCategory,
+      unit: 'Crate',
+      unit_price_cents: 100,
+      image_data_url: productImage,
+    },
+    cookie: officeCookie,
+  });
+  assert.equal(officeProductCreate.status, 201);
+  assert.equal(officeProductCreate.body.data.has_image, true);
+  assert.equal(officeProductCreate.body.data.category, extendedCategory);
+  assert.equal(officeProductCreate.body.data.unit, 'Crate');
+  const productImageResponse = await fetch(`${baseUrl}/api/products/${officeProductCreate.body.data.id}/image`, {
+    headers: { cookie: officeCookie },
+  });
+  assert.equal(productImageResponse.status, 200);
+  assert.equal(productImageResponse.headers.get('content-type'), 'image/png');
+  assert.deepEqual(Buffer.from(await productImageResponse.arrayBuffer()), Buffer.from('89504e470d0a1a0a00000000', 'hex'));
+  const archivedProduct = await request(`/api/products/${officeProductCreate.body.data.id}`, {
+    method: 'PATCH',
+    body: { is_active: false },
+    cookie: officeCookie,
+  });
+  assert.equal(archivedProduct.status, 200);
+  assert.equal(archivedProduct.body.data.is_active, false);
+  assert.ok(await app.locals.db.prepare('SELECT id FROM products WHERE id = ?').get(officeProductCreate.body.data.id));
+  const officeProductEdit = await request(`/api/products/${officeProductCreate.body.data.id}`, {
+    method: 'PATCH',
+    body: { unit: 'Pallet', unit_price_cents: 500 },
+    cookie: officeCookie,
+  });
+  assert.equal(officeProductEdit.status, 403);
+  const restoredProduct = await request(`/api/products/${officeProductCreate.body.data.id}`, {
+    method: 'PATCH',
+    body: { is_active: true },
+    cookie: officeCookie,
+  });
+  assert.equal(restoredProduct.status, 200);
+  assert.equal(restoredProduct.body.data.is_active, true);
   const officeReturns = await request('/api/returns', { cookie: officeCookie });
   assert.equal(officeReturns.status, 200);
   assert.ok(approvals.body.data.some((approval) => approval.id === approvalId));
@@ -175,6 +245,25 @@ async function main() {
   const savedProfilePhoto = await app.locals.db.prepare('SELECT profile_photo_data, profile_photo_mime FROM users WHERE id = ?').get(photoUserId);
   const pngDataUrl = `data:image/png;base64,${Buffer.from('89504e470d0a1a0a00000000', 'hex').toString('base64')}`;
   const jpegDataUrl = `data:image/jpeg;base64,${Buffer.from([0xff, 0xd8, 0xff, 0xd9]).toString('base64')}`;
+  const adminProductEdit = await request(`/api/products/${officeProductCreate.body.data.id}`, {
+    method: 'PATCH',
+    body: {
+      unit: 'Pallet',
+      category: extendedCategory,
+      unit_price_cents: 525,
+      image_data_url: jpegDataUrl,
+    },
+    cookie: adminCookie,
+  });
+  assert.equal(adminProductEdit.status, 200);
+  assert.equal(adminProductEdit.body.data.unit, 'Pallet');
+  assert.equal(adminProductEdit.body.data.category, extendedCategory);
+  assert.equal(adminProductEdit.body.data.unit_price_cents, 525);
+  const replacedProductImage = await fetch(`${baseUrl}/api/products/${officeProductCreate.body.data.id}/image`, {
+    headers: { cookie: adminCookie },
+  });
+  assert.equal(replacedProductImage.status, 200);
+  assert.equal(replacedProductImage.headers.get('content-type'), 'image/jpeg');
   try {
     const unauthenticatedPhotoUpload = await request('/api/auth/me/profile-photo', {
       method: 'PUT',
@@ -350,7 +439,7 @@ async function main() {
 
   console.log(JSON.stringify({
     passed: true,
-    checks: ['auth-rate-limit', 'signup-pending', 'signup-admin-approval-decline', 'admin-user-edit-deactivation', 'profile-photo-self-service', 'role-access', 'agent-order-scope', 'product-read', 'idempotent-submit', 'approval', 'pick-pack-dispatch', 'return-restock', 'cancel-release', 'insufficient-stock-replay', 'm6-stub'],
+    checks: ['auth-rate-limit', 'signup-pending', 'signup-admin-approval-decline', 'admin-user-edit-deactivation', 'profile-photo-self-service', 'role-access', 'agent-order-scope', 'product-read', 'product-image-upload-archive', 'idempotent-submit', 'approval', 'pick-pack-dispatch', 'return-restock', 'cancel-release', 'insufficient-stock-replay', 'm6-stub'],
   }, null, 2));
   await new Promise((resolve) => server.close(resolve));
   await app.locals.db.close();
