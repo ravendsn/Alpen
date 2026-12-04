@@ -1,6 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const Database = require('better-sqlite3');
+const { DatabaseSync } = require('node:sqlite');
 
 function ensureParentDirectory(filePath) {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
@@ -8,10 +8,8 @@ function ensureParentDirectory(filePath) {
 
 function openDatabase(filePath) {
   ensureParentDirectory(filePath);
-  const db = new Database(filePath);
-  db.pragma('foreign_keys = ON');
-  db.pragma('journal_mode = WAL');
-  db.pragma('busy_timeout = 5000');
+  const db = new DatabaseSync(filePath);
+  db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000');
   return db;
 }
 
@@ -67,13 +65,56 @@ function openInitializedDatabase({ dbPath, schemaPath }) {
   return initializeSchema(openDatabase(dbPath), schemaPath);
 }
 
-function transaction(db, callback) {
-  return db.transaction(callback)();
+function sqliteTransaction(db, callback) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const result = callback();
+    db.exec('COMMIT');
+    return result;
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+}
+
+function sqliteRuntime(connection) {
+  let tail = Promise.resolve();
+  function queue(callback) {
+    const task = tail.then(callback);
+    tail = task.catch(() => {});
+    return task;
+  }
+
+  const runtime = {
+    prepare(sql) {
+      const statement = connection.prepare(sql);
+      return {
+        all: (...parameters) => queue(() => statement.all(...parameters)),
+        get: (...parameters) => queue(() => statement.get(...parameters)),
+        run: (...parameters) => queue(() => statement.run(...parameters)),
+      };
+    },
+    close: () => queue(() => connection.close()),
+    transaction: (callback) => queue(async () => {
+      connection.exec('BEGIN IMMEDIATE');
+      try {
+        const result = await callback(connection);
+        connection.exec('COMMIT');
+        return result;
+      } catch (error) {
+        connection.exec('ROLLBACK');
+        throw error;
+      }
+    }),
+  };
+  return runtime;
 }
 
 module.exports = {
   openDatabase,
   initializeSchema,
   openInitializedDatabase,
-  transaction,
+  sqliteRuntime,
+  sqliteTransaction,
+  transaction: (db, callback) => db.transaction(callback),
 };

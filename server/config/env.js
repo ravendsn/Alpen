@@ -28,5 +28,7 @@ module.exports = {
   dbPath: path.resolve(ROOT_DIR, configuredDbPath),
   schemaPath: path.join(ROOT_DIR, 'schema.sql'),
   sessionSecret: process.env.SESSION_SECRET || 'development-only-change-me',
+  databaseUrl: process.env.DATABASE_URL || '',
+  adminPassword: process.env.ALPEN_ADMIN_PASSWORD || '',
   nodeEnv: process.env.NODE_ENV || 'development',
 };

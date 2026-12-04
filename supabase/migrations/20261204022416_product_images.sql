@@ -1,0 +1,3 @@
+ALTER TABLE alpen.products
+  ADD COLUMN IF NOT EXISTS image_data BYTEA,
+  ADD COLUMN IF NOT EXISTS image_mime TEXT;

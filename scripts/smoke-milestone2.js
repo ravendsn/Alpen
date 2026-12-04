@@ -43,8 +43,8 @@ async function main() {
   assert.equal(signup.cookie, undefined);
   assert.deepEqual(signup.body.data, { status: 'PENDING', message: 'Pending approval' });
   assert.equal('role' in signup.body.data, false);
-  assert.equal(app.locals.db.prepare('SELECT id FROM users WHERE username = ?').get('signup.smoke'), undefined);
-  assert.equal(app.locals.db.prepare('SELECT status FROM signup_requests WHERE username = ?').get('signup.smoke').status, 'PENDING');
+  assert.equal(await app.locals.db.prepare('SELECT id FROM users WHERE username = ?').get('signup.smoke'), undefined);
+  assert.equal((await app.locals.db.prepare('SELECT status FROM signup_requests WHERE username = ?').get('signup.smoke')).status, 'PENDING');
   const pendingLogin = await request('/api/auth/login', {
     method: 'POST',
     body: { username: 'signup.smoke', password: 'signup1234' },
@@ -79,8 +79,8 @@ async function main() {
   let customerWithoutEmail = customers.body.data.find((customer) => !customer.email);
   let temporaryCustomerId = null;
   if (!customerWithoutEmail) {
-    const inserted = app.locals.db.prepare('INSERT INTO customers (name, email) VALUES (?, NULL)').run('Missing email smoke fixture');
-    temporaryCustomerId = Number(inserted.lastInsertRowid);
+    const inserted = await app.locals.db.prepare('INSERT INTO customers (name, email) VALUES (?, NULL) RETURNING id').get('Missing email smoke fixture');
+    temporaryCustomerId = inserted.id;
     customerWithoutEmail = { id: temporaryCustomerId };
   }
   try {
@@ -93,7 +93,7 @@ async function main() {
     assert.equal(unavailableCustomerOrder.status, 422);
     assert.match(unavailableCustomerOrder.body.error.message, /email/i);
   } finally {
-    if (temporaryCustomerId) app.locals.db.prepare('DELETE FROM customers WHERE id = ?').run(temporaryCustomerId);
+    if (temporaryCustomerId) await app.locals.db.prepare('DELETE FROM customers WHERE id = ?').run(temporaryCustomerId);
   }
 
   const simpleBody = { customer_id: 1, items: [{ product_id: simpleProduct.id, qty: 1 }] };
@@ -185,7 +185,7 @@ async function main() {
   });
   assert.equal(archivedProduct.status, 200);
   assert.equal(archivedProduct.body.data.is_active, false);
-  assert.ok(app.locals.db.prepare('SELECT id FROM products WHERE id = ?').get(officeProductCreate.body.data.id));
+  assert.ok(await app.locals.db.prepare('SELECT id FROM products WHERE id = ?').get(officeProductCreate.body.data.id));
   const officeProductEdit = await request(`/api/products/${officeProductCreate.body.data.id}`, {
     method: 'PATCH',
     body: { unit: 'Pallet', unit_price_cents: 500 },
@@ -242,7 +242,7 @@ async function main() {
   assert.equal(managerApprovals.status, 200);
   const adminCookie = await login('admin1', 'admin1234');
   const photoUserId = agentIdentity.body.data.id;
-  const savedProfilePhoto = app.locals.db.prepare('SELECT profile_photo_data, profile_photo_mime FROM users WHERE id = ?').get(photoUserId);
+  const savedProfilePhoto = await app.locals.db.prepare('SELECT profile_photo_data, profile_photo_mime FROM users WHERE id = ?').get(photoUserId);
   const pngDataUrl = `data:image/png;base64,${Buffer.from('89504e470d0a1a0a00000000', 'hex').toString('base64')}`;
   const jpegDataUrl = `data:image/jpeg;base64,${Buffer.from([0xff, 0xd8, 0xff, 0xd9]).toString('base64')}`;
   const adminProductEdit = await request(`/api/products/${officeProductCreate.body.data.id}`, {
@@ -320,7 +320,7 @@ async function main() {
     assert.equal(removedPhoto.status, 200);
     assert.equal(removedPhoto.body.data.profile_photo_data_url, null);
   } finally {
-    app.locals.db.prepare('UPDATE users SET profile_photo_data = ?, profile_photo_mime = ? WHERE id = ?')
+    await app.locals.db.prepare('UPDATE users SET profile_photo_data = ?, profile_photo_mime = ? WHERE id = ?')
       .run(savedProfilePhoto.profile_photo_data, savedProfilePhoto.profile_photo_mime, photoUserId);
   }
   const adminUsers = await request('/api/users?limit=100', { cookie: adminCookie });
@@ -329,7 +329,7 @@ async function main() {
   assert.equal(agentSignupRequests.status, 403);
   const pendingSignupRequests = await request('/api/signup-requests?status=PENDING&limit=100', { cookie: adminCookie });
   assert.equal(pendingSignupRequests.status, 200);
-  const signupRequestId = app.locals.db.prepare('SELECT id FROM signup_requests WHERE username = ?').get('signup.smoke').id;
+  const signupRequestId = (await app.locals.db.prepare('SELECT id FROM signup_requests WHERE username = ?').get('signup.smoke')).id;
   assert.ok(pendingSignupRequests.body.data.some((item) => item.id === signupRequestId));
   const invalidSignupApproval = await request(`/api/signup-requests/${signupRequestId}/approve`, {
     method: 'POST',
@@ -337,8 +337,8 @@ async function main() {
     cookie: adminCookie,
   });
   assert.equal(invalidSignupApproval.status, 400);
-  assert.equal(app.locals.db.prepare('SELECT status FROM signup_requests WHERE id = ?').get(signupRequestId).status, 'PENDING');
-  assert.equal(app.locals.db.prepare('SELECT id FROM users WHERE username = ?').get('signup.smoke'), undefined);
+  assert.equal((await app.locals.db.prepare('SELECT status FROM signup_requests WHERE id = ?').get(signupRequestId)).status, 'PENDING');
+  assert.equal(await app.locals.db.prepare('SELECT id FROM users WHERE username = ?').get('signup.smoke'), undefined);
   const approvedSignup = await request(`/api/signup-requests/${signupRequestId}/approve`, {
     method: 'POST',
     body: { role: 'WAREHOUSE' },
@@ -347,7 +347,7 @@ async function main() {
   assert.equal(approvedSignup.status, 201);
   assert.equal(approvedSignup.body.data.role, 'WAREHOUSE');
   assert.equal(approvedSignup.body.data.is_active, true);
-  assert.equal(app.locals.db.prepare('SELECT status FROM signup_requests WHERE id = ?').get(signupRequestId).status, 'APPROVED');
+  assert.equal((await app.locals.db.prepare('SELECT status FROM signup_requests WHERE id = ?').get(signupRequestId)).status, 'APPROVED');
   const approvedSignupLogin = await login('signup.smoke', 'signup1234');
   assert.ok(approvedSignupLogin);
 
@@ -356,7 +356,7 @@ async function main() {
     body: { username: 'signup.declined.smoke', full_name: 'Declined Signup Smoke', password: 'signup1234' },
   });
   assert.equal(declinedSignup.status, 201);
-  const declinedSignupId = app.locals.db.prepare('SELECT id FROM signup_requests WHERE username = ?').get('signup.declined.smoke').id;
+  const declinedSignupId = (await app.locals.db.prepare('SELECT id FROM signup_requests WHERE username = ?').get('signup.declined.smoke')).id;
   const declineResult = await request(`/api/signup-requests/${declinedSignupId}/decline`, {
     method: 'POST',
     body: {},
@@ -364,7 +364,7 @@ async function main() {
   });
   assert.equal(declineResult.status, 200);
   assert.equal(declineResult.body.data.status, 'DECLINED');
-  assert.equal(app.locals.db.prepare('SELECT id FROM users WHERE username = ?').get('signup.declined.smoke'), undefined);
+  assert.equal(await app.locals.db.prepare('SELECT id FROM users WHERE username = ?').get('signup.declined.smoke'), undefined);
   const declinedSignupLogin = await request('/api/auth/login', {
     method: 'POST',
     body: { username: 'signup.declined.smoke', password: 'signup1234' },
@@ -400,9 +400,9 @@ async function main() {
   assert.equal(updatedSignupUser.body.data.role, 'MANAGER');
 
   const agentId = agentIdentity.body.data.id;
-  const ownedOrderCount = app.locals.db.prepare('SELECT COUNT(*) AS count FROM orders WHERE agent_id = ?').get(agentId).count;
-  const ownedOrderAuditCount = app.locals.db.prepare(`SELECT COUNT(*) AS count FROM audit_log
-    WHERE entity_type = 'ORDER' AND entity_id IN (SELECT id FROM orders WHERE agent_id = ?)`).get(agentId).count;
+  const ownedOrderCount = (await app.locals.db.prepare('SELECT COUNT(*) AS count FROM orders WHERE agent_id = ?').get(agentId)).count;
+  const ownedOrderAuditCount = (await app.locals.db.prepare(`SELECT COUNT(*) AS count FROM audit_log
+    WHERE entity_type = 'ORDER' AND entity_id IN (SELECT id FROM orders WHERE agent_id = ?)`).get(agentId)).count;
   assert.ok(ownedOrderCount > 0);
   assert.ok(ownedOrderAuditCount > 0);
   const deactivatedAgent = await request(`/api/users/${agentId}`, {
@@ -420,16 +420,29 @@ async function main() {
   assert.equal(disabledAgentLogin.body.error.code, 'ACCOUNT_DISABLED');
   const disabledAgentSession = await request('/api/auth/me', { cookie: agentCookie });
   assert.equal(disabledAgentSession.status, 403);
-  assert.equal(app.locals.db.prepare('SELECT COUNT(*) AS count FROM orders WHERE agent_id = ?').get(agentId).count, ownedOrderCount);
-  assert.equal(app.locals.db.prepare(`SELECT COUNT(*) AS count FROM audit_log
-    WHERE entity_type = 'ORDER' AND entity_id IN (SELECT id FROM orders WHERE agent_id = ?)`).get(agentId).count, ownedOrderAuditCount);
+  assert.equal((await app.locals.db.prepare('SELECT COUNT(*) AS count FROM orders WHERE agent_id = ?').get(agentId)).count, ownedOrderCount);
+  assert.equal((await app.locals.db.prepare(`SELECT COUNT(*) AS count FROM audit_log
+    WHERE entity_type = 'ORDER' AND entity_id IN (SELECT id FROM orders WHERE agent_id = ?)`).get(agentId)).count, ownedOrderAuditCount);
+  for (let attempt = 0; attempt < 17; attempt += 1) {
+    const failedLogin = await request('/api/auth/login', {
+      method: 'POST',
+      body: { username: `rate-limit-${attempt}`, password: 'invalid-password' },
+    });
+    assert.equal(failedLogin.status, 401);
+  }
+  const rateLimitedLogin = await request('/api/auth/login', {
+    method: 'POST',
+    body: { username: 'rate-limit-final', password: 'invalid-password' },
+  });
+  assert.equal(rateLimitedLogin.status, 429);
+  assert.equal(rateLimitedLogin.body.error.code, 'RATE_LIMITED');
 
   console.log(JSON.stringify({
     passed: true,
-    checks: ['auth', 'signup-pending', 'signup-admin-approval-decline', 'admin-user-edit-deactivation', 'profile-photo-self-service', 'role-access', 'agent-order-scope', 'product-read', 'product-image-upload-archive', 'idempotent-submit', 'approval', 'pick-pack-dispatch', 'return-restock', 'cancel-release', 'insufficient-stock-replay', 'm6-stub'],
+    checks: ['auth-rate-limit', 'signup-pending', 'signup-admin-approval-decline', 'admin-user-edit-deactivation', 'profile-photo-self-service', 'role-access', 'agent-order-scope', 'product-read', 'product-image-upload-archive', 'idempotent-submit', 'approval', 'pick-pack-dispatch', 'return-restock', 'cancel-release', 'insufficient-stock-replay', 'm6-stub'],
   }, null, 2));
   await new Promise((resolve) => server.close(resolve));
-  app.locals.db.close();
+  await app.locals.db.close();
   activeServer = null;
   activeApp = null;
 }

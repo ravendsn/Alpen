@@ -51,16 +51,16 @@ async function main() {
   assert.ok(login.cookie);
 
   const db = app.locals.db;
-  const managerId = db.prepare('SELECT id FROM users WHERE username = ?').get('manager1').id;
+  const managerId = (await db.prepare('SELECT id FROM users WHERE username = ?').get('manager1')).id;
   const insertCase = db.prepare(`INSERT INTO feedback_cases (created_by, case_type, priority, status, description)
-    VALUES (?, 'OTHER', ?, ?, ?)`);
+    VALUES (?, 'OTHER', ?, ?, ?) RETURNING id`);
   const feedbackFixtureIds = [];
   try {
-    const activeCaseId = Number(insertCase.run(managerId, 'LOW', 'OPEN', 'phase1 feedback filter test').lastInsertRowid);
+    const { id: activeCaseId } = await insertCase.get(managerId, 'LOW', 'OPEN', 'phase1 feedback filter test');
     feedbackFixtureIds.push(activeCaseId);
-    const closedCaseId = Number(insertCase.run(managerId, 'URGENT', 'CLOSED', 'phase1 feedback filter test').lastInsertRowid);
+    const { id: closedCaseId } = await insertCase.get(managerId, 'URGENT', 'CLOSED', 'phase1 feedback filter test');
     feedbackFixtureIds.push(closedCaseId);
-    const inProgressCaseId = Number(insertCase.run(managerId, 'MEDIUM', 'IN_PROGRESS', 'phase1 feedback progress test').lastInsertRowid);
+    const { id: inProgressCaseId } = await insertCase.get(managerId, 'MEDIUM', 'IN_PROGRESS', 'phase1 feedback progress test');
     feedbackFixtureIds.push(inProgressCaseId);
 
     const queue = await request('/api/feedback-cases?status=OPEN%2CIN_PROGRESS&q=phase1%20feedback%20filter%20test&limit=1', { cookie: login.cookie });
@@ -75,7 +75,7 @@ async function main() {
     assert.deepEqual(history.body.data.map((item) => item.id), [closedCaseId]);
   } finally {
     if (feedbackFixtureIds.length) {
-      db.prepare(`DELETE FROM feedback_cases WHERE id IN (${feedbackFixtureIds.map(() => '?').join(', ')})`).run(...feedbackFixtureIds);
+      await db.prepare(`DELETE FROM feedback_cases WHERE id IN (${feedbackFixtureIds.map(() => '?').join(', ')})`).run(...feedbackFixtureIds);
     }
   }
 
@@ -113,7 +113,7 @@ async function main() {
     checks: ['feedback-status-queue-and-history', 'feedback-filter-before-limit', 'kpis', 'movers', 'sales-trend', 'abc-pareto', 'days-of-stock', 'unmet-demand', 'returns-by-reason', 'alerts', 'todays-actions', 'sse-event-bus'],
   }, null, 2));
   await new Promise((resolve) => server.close(resolve));
-  app.locals.db.close();
+  await app.locals.db.close();
   server = null;
   app = null;
 }
@@ -121,6 +121,6 @@ async function main() {
 main().catch(async (error) => {
   console.error(error);
   if (server) await new Promise((resolve) => server.close(resolve));
-  app?.locals.db.close();
+  await app?.locals.db.close();
   process.exitCode = 1;
 });

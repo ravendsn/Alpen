@@ -55,12 +55,12 @@ function verifySessionToken(token, secret) {
 }
 
 function authenticate({ secret }) {
-  return (req, _res, next) => {
+  return async (req, _res, next) => {
     const token = parseCookies(req.headers.cookie).op_session;
     const session = verifySessionToken(token, secret);
     if (!session) return next(new AppError(401, ERROR_CODES.UNAUTHENTICATED, 'Authentication required'));
 
-    const user = req.db.prepare(
+    const user = await req.db.prepare(
       'SELECT id, username, full_name, role, is_active FROM users WHERE id = ?',
     ).get(session.sub);
 

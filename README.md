@@ -141,6 +141,31 @@ users can edit product details and images; product prices are entered in pesos
 stores prices as integer centavos. Business Signal product revenue charts use
 dispatched order history, so a new product appears after it has recorded sales.
 
+## Render and Supabase
+
+The Render Blueprint in `render.yaml` deploys Alpen from `main` as a Node web
+service. Set Render Auto-Deploy to **On Commit** to deploy new changes merged
+into `main`.
+Apply pending SQL migrations under `supabase/migrations/` to the target
+Supabase project in filename order before deploying code that needs them. For
+the product image feature, apply the `product_images` migration before merging
+into an auto-deploying `main` branch. It adds nullable image columns to the
+existing product table.
+
+In Supabase, open **Connect** and choose **Session pooler** on port 5432.
+Supply that URI as Render's `DATABASE_URL`, with the database password
+URL-encoded if it contains URI separators. Supply a unique
+`ALPEN_ADMIN_PASSWORD` of at least 16 characters. The Blueprint generates
+`SESSION_SECRET`. Keep all three values in Render's environment settings.
+
+With a new database, Alpen creates the `alpen-admin` account using
+`ALPEN_ADMIN_PASSWORD` on first start. After creation, Alpen uses the
+password stored for that account in Supabase. The local `npm run seed`
+command creates a SQLite demo database.
+
+After deployment, open the service's `/api/health` endpoint and sign in from
+the public URL to verify the application and database connection.
+
 ## Local checks
 
 - `npm run check` — JavaScript syntax checks for the server, client, and seed script.

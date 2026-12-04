@@ -1,22 +1,22 @@
 const AppError = require('./errors/app-error');
 const ERROR_CODES = require('./errors/error-codes');
 
-function getStoredIdempotency(db, userId, key, endpoint) {
-  return db.prepare(`SELECT user_id, idem_key, endpoint, request_hash,
+async function getStoredIdempotency(db, userId, key, endpoint) {
+  return await db.prepare(`SELECT user_id, idem_key, endpoint, request_hash,
       response_status, response_body FROM idempotency_keys
     WHERE user_id = ? AND idem_key = ? AND endpoint = ?`).get(userId, key, endpoint);
 }
 
-function claimIdempotency(db, { userId, key, endpoint, requestHash }) {
-  const inserted = db.prepare(`INSERT OR IGNORE INTO idempotency_keys
-    (user_id, idem_key, endpoint, request_hash) VALUES (?, ?, ?, ?)`).run(
+async function claimIdempotency(db, { userId, key, endpoint, requestHash }) {
+  const inserted = await db.prepare(`INSERT INTO idempotency_keys
+    (user_id, idem_key, endpoint, request_hash) VALUES (?, ?, ?, ?) ON CONFLICT (user_id, idem_key) DO NOTHING`).run(
     userId,
     key,
     endpoint,
     requestHash,
   );
 
-  const row = getStoredIdempotency(db, userId, key, endpoint);
+  const row = await getStoredIdempotency(db, userId, key, endpoint);
   if (!row) throw new AppError(500, ERROR_CODES.INTERNAL_ERROR, 'Unable to claim idempotency key');
   if (row.request_hash !== requestHash) {
     throw new AppError(422, ERROR_CODES.IDEMPOTENCY_KEY_REUSED, 'Idempotency key was used with a different request body');
@@ -27,8 +27,8 @@ function claimIdempotency(db, { userId, key, endpoint, requestHash }) {
   return row;
 }
 
-function storeIdempotencyResponse(db, { userId, key, endpoint, status, body }) {
-  db.prepare(`UPDATE idempotency_keys SET response_status = ?, response_body = ?
+async function storeIdempotencyResponse(db, { userId, key, endpoint, status, body }) {
+  await db.prepare(`UPDATE idempotency_keys SET response_status = ?, response_body = ?
     WHERE user_id = ? AND idem_key = ? AND endpoint = ?`).run(
     status,
     JSON.stringify(body),
