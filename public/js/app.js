@@ -41,7 +41,7 @@
     plus: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
     return: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h10a4 4 0 0 1 4 4v2M5 7l3-3M5 7l3 3M19 17H9a4 4 0 0 1-4-4v-2m14 6-3 3m3-3-3-3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   };
-  const state = { user: null, view: null, viewHistory: [], liveEvents: [], notifications: [], charts: [], returnOrder: null, orderItems: [], selectedProduct: null, cachedProducts: [], cachedCustomers: [], feedbackCases: [], busy: false };
+  const state = { user: null, view: null, viewHistory: [], approvalPage: 1, liveEvents: [], notifications: [], charts: [], returnOrder: null, orderItems: [], selectedProduct: null, cachedProducts: [], cachedCustomers: [], feedbackCases: [], busy: false };
   const $ = (selector, root = document) => root.querySelector(selector);
   const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 
@@ -67,7 +67,7 @@
     return { value: payload?.data, meta: payload?.meta, response };
   }
 
-  const money = (cents = 0) => new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP', maximumFractionDigits: 0 }).format(Number(cents) / 100);
+  const money = (cents = 0) => new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP', minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(Number(cents) / 100);
   const pesosToCentavos = (value) => {
     const match = /^(?:(\d+)(?:\.(\d{0,2}))?|\.(\d{1,2}))$/.exec(String(value ?? '').trim());
     if (!match) throw new Error('Enter a peso amount with up to two decimal places.');
@@ -123,8 +123,9 @@
   }
 
   function productThumb(product, compact = false) {
+    const productId = Number(product?.id ?? product?.product_id);
     const image = product?.has_image
-      ? `${API}/products/${Number(product.id)}/image`
+      ? `${API}/products/${productId}/image`
       : PRODUCT_IMAGES[String(product?.sku || '').toUpperCase()];
     if (!image) return productArt(product, compact);
     const size = compact ? 64 : 104;
@@ -321,6 +322,7 @@
       rememberAccount(state.user);
       state.view = defaultView();
       state.viewHistory = [];
+      state.approvalPage = 1;
       state.orderItems = [];
       state.selectedProduct = null;
       state.cachedProducts = [];
@@ -382,7 +384,7 @@
       if (state.view === 'feedback') return await renderWorkspaceViewWithMotion(renderFeedback(root), root);
       if (state.view === 'manager' || state.view === 'office-analytics') return await renderWorkspaceViewWithMotion(renderManager(root), root);
       if (state.view === 'admin') return await renderWorkspaceViewWithMotion(renderAdmin(root), root);
-    } catch (error) { root.innerHTML = `<div class="page-intro"><div><p class="page-kicker">Workspace error</p><h1>Couldn’t load this view.</h1><p>${escapeHtml(error.message)}</p></div><button class="button button-secondary" data-refresh-view="true">Try again</button></div>`; if (!silent) showToast(error.message, 'error'); }
+    } catch (error) { root.innerHTML = `<div class="page-intro"><div><p class="page-kicker">Workspace error</p><h1>Couldn’t load this view.</h1><p>${escapeHtml(error.message)}</p></div><button class="icon-button refresh-button" type="button" data-refresh-view="true" aria-label="Retry loading this view" title="Retry loading this view"><svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17"><path d="M20 7v5h-5M4 17v-5h5M5.5 9A7 7 0 0 1 18 6l2 2M4 16l2 2a7 7 0 0 0 12.5-3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path></svg></button></div>`; if (!silent) showToast(error.message, 'error'); }
   }
 
   function customerOptions(customers) { return `<option value="">Select a customer</option>${customers.map((customer) => { const eligible = Boolean(customer.email && customer.email.trim()); return `<option value="${customer.id}" ${eligible ? '' : 'disabled'} ${state.orderCustomerId === customer.id ? 'selected' : ''}>${escapeHtml(customer.name)}${customer.customer_type ? ` · ${escapeHtml(customer.customer_type)}` : ''}${eligible ? ` · ${escapeHtml(customer.email)}` : ' · Unavailable: email required'}</option>`; }).join('')}`; }
@@ -491,7 +493,52 @@
     return `<article class="product-card${product.is_active ? '' : ' is-archived'}" data-product-detail="${product.id}">${productThumb(product)}<h3>${escapeHtml(product.name)}</h3><p>${escapeHtml(product.sku)} · ${escapeHtml(product.unit)} · ${escapeHtml(product.category || 'Uncategorized')}</p><div class="product-card-footer"><span class="product-price">${money(product.unit_price_cents)}</span><span class="status-badge ${product.is_active ? (product.is_below_reorder ? 'status-low_stock' : 'status-approved') : 'status-inactive'}">${product.is_active ? `${number(product.available)} available` : 'Archived'}</span></div>${edit || archive ? `<div class="product-card-actions">${edit}${archive}</div>` : ''}</article>`;
   }
 
-  async function renderApprovals(root) { setBreadcrumb('Approval queue'); const approvals = await api('/approvals?status=PENDING'); root.innerHTML = shell('Approval queue', 'Office / exception triage', 'Decide with customer, value, aging, and reservation context instead of a browser prompt.', `<section class="panel"><div class="panel-head"><div><h2 class="panel-title">Pending decisions</h2><p class="panel-subtitle">${number(approvals.value.length)} orders need a decision. Reservation remains active while held.</p></div><span class="status-badge status-pending_approval">Triage first</span></div>${approvals.value.length ? `<div class="table-wrap"><table><thead><tr><th>Order</th><th>Customer</th><th>Reason</th><th>Age</th><th>Value</th><th>Actions</th></tr></thead><tbody>${approvals.value.map((approval) => `<tr data-order-detail="${approval.order_id}"><td class="strong-cell">${escapeHtml(approval.order_no)}<span class="sub-cell">#${approval.order_id}</span></td><td>${escapeHtml(approval.customer_name)}</td><td>${approval.reasons.map((reason) => statusBadge(reason)).join(' ')}</td><td class="${approval.is_aging ? 'low-stock' : ''}">${approval.age_hours}h</td><td>${money(approval.total_cents)}</td><td><div class="inline-actions"><button class="button button-success button-compact" data-approval-action="approve" data-approval-id="${approval.id}" type="button">Approve</button><button class="button button-warning button-compact" data-approval-action="hold" data-approval-id="${approval.id}" type="button">Hold</button><button class="button button-danger button-compact" data-approval-action="reject" data-approval-id="${approval.id}" type="button">Reject</button></div></td></tr>`).join('')}</tbody></table></div>` : '<div class="panel-body"><div class="empty-state"><strong>Queue clear</strong>No pending approvals need your attention.</div></div>'}</section>`); }
+  async function renderApprovals(root) {
+    setBreadcrumb('Approval queue');
+    let approvals = await api(`/approvals?page=${state.approvalPage}`);
+    const pageCount = Math.max(1, Math.ceil(approvals.meta.total / approvals.meta.limit));
+    if (state.approvalPage > pageCount) {
+      state.approvalPage = pageCount;
+      approvals = await api(`/approvals?page=${state.approvalPage}`);
+    }
+    const rows = approvals.value.map((approval) => `
+      <tr data-order-detail="${approval.order_id}">
+        <td class="strong-cell">${escapeHtml(approval.order_no)}<span class="sub-cell">#${approval.order_id}</span></td>
+        <td>${escapeHtml(approval.customer_name)}</td>
+        <td>${statusBadge(approval.status === 'PENDING' ? 'PENDING_APPROVAL' : approval.status)}</td>
+        <td>${approval.reasons.map((reason) => statusBadge(reason)).join(' ')}</td>
+        <td class="${approval.is_aging ? 'low-stock' : ''}">${approval.age_hours}h</td>
+        <td>${money(approval.total_cents)}</td>
+        <td><div class="inline-actions">
+          <button class="button button-success button-compact" data-approval-action="approve" data-approval-id="${approval.id}" type="button">Approve</button>
+          ${approval.status === 'PENDING' ? `<button class="button button-warning button-compact" data-approval-action="hold" data-approval-id="${approval.id}" type="button">Hold</button>` : ''}
+          <button class="button button-danger button-compact" data-approval-action="reject" data-approval-id="${approval.id}" type="button">Reject</button>
+        </div></td>
+      </tr>`).join('');
+
+    root.innerHTML = shell('Approval queue', 'Office / exception triage', 'Review orders that need a decision.', `
+      <section class="panel">
+        <div class="panel-head"><div>
+          <h2 id="approval-queue-title" class="panel-title" tabindex="-1">Open approvals</h2>
+          <p class="panel-subtitle">${number(approvals.meta.total)} open · Held orders keep their stock reservations.</p>
+        </div></div>
+        ${rows ? `<div class="table-wrap"><table>
+          <thead><tr><th>Order</th><th>Customer</th><th>Status</th><th>Reason</th><th>Age</th><th>Value</th><th>Actions</th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table></div>` : '<div class="panel-body"><div class="empty-state"><strong>Queue clear</strong>No open approvals need your attention.</div></div>'}
+        ${pageCount > 1 ? `<nav class="toolbar" aria-label="Approval queue pages">
+          <button class="button button-secondary button-compact" type="button" data-approval-page="${state.approvalPage - 1}" ${state.approvalPage === 1 ? 'disabled' : ''}>Previous</button>
+          <span>Page ${state.approvalPage} of ${pageCount}</span>
+          <button class="button button-secondary button-compact" type="button" data-approval-page="${state.approvalPage + 1}" ${state.approvalPage >= pageCount ? 'disabled' : ''}>Next</button>
+        </nav>` : ''}
+      </section>`);
+
+    $$('[data-approval-page]', root).forEach((button) => button.addEventListener('click', async () => {
+      state.approvalPage = Number(button.dataset.approvalPage);
+      await renderView();
+      $('#approval-queue-title')?.focus();
+    }));
+  }
 
   const PICK_LIST_PAGE_SIZE = 6;
   const PICK_LIST_FETCH_SIZE = 100;

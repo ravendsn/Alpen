@@ -74,6 +74,7 @@ async function salesLines(db, period) {
 async function productPerformance(db, period) {
   const products = await db.prepare(`SELECT p.id AS product_id, p.name, p.sku, p.unit,
       p.unit_price_cents, p.reorder_level,
+      CASE WHEN p.image_mime IS NOT NULL THEN 1 ELSE 0 END AS has_image,
       COALESCE(s.on_hand, 0) AS on_hand,
       COALESCE(s.reserved, 0) AS reserved,
       COALESCE(s.on_hand, 0) - COALESCE(s.reserved, 0) AS available,
@@ -195,6 +196,8 @@ async function getMovers(db, period, limit) {
   const shape = (metric) => ({
     product_id: metric.product_id,
     name: metric.name,
+    sku: metric.sku,
+    has_image: Boolean(metric.has_image),
     units: metric.units,
     revenue_cents: metric.revenue_cents,
     avg_daily_units: metric.avg_daily_units,
