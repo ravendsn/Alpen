@@ -1,4 +1,6 @@
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const { createApp } = require('../server/app');
 const EVENT_NAMES = require('../server/shared/events/event-names');
 
@@ -81,7 +83,7 @@ async function main() {
 
   const checks = [
     ['/api/analytics/overview', (body) => Boolean(body.revenue_cents && body.period)],
-    ['/api/analytics/movers', (body) => Array.isArray(body.fast) && Array.isArray(body.slow)],
+    ['/api/analytics/movers', (body) => Array.isArray(body.fast) && Array.isArray(body.slow) && body.fast.every((product) => Number.isInteger(product.product_id) && typeof product.sku === 'string' && typeof product.has_image === 'boolean')],
     ['/api/analytics/sales-trend?granularity=day', (body) => Array.isArray(body.rows)],
     ['/api/analytics/sales-trend?granularity=week', (body) => body.granularity === 'week'],
     ['/api/analytics/abc', (body) => Array.isArray(body)],
@@ -97,7 +99,35 @@ async function main() {
     assert.equal(validate(response.body.data), true, path);
   }
 
-  const streamResponse = await fetch(`${baseUrl}/api/alerts/stream`, { headers: { cookie: login.cookie } });
+  const moversBeforeImageFixture = await request('/api/analytics/movers', { cookie: login.cookie });
+  assert.equal(moversBeforeImageFixture.status, 200);
+  const imageFixtureProduct = moversBeforeImageFixture.body.data.fast[0];
+  assert.ok(imageFixtureProduct);
+  const originalImage = await db.prepare('SELECT image_data, image_mime FROM products WHERE id = ?').get(imageFixtureProduct.product_id);
+  const imageData = fs.readFileSync(path.join(__dirname, '../public/assets/products/mineral-water.jpg'));
+  try {
+    await db.prepare('UPDATE products SET image_data = ?, image_mime = ? WHERE id = ?').run(
+      imageData,
+      'image/jpeg',
+      imageFixtureProduct.product_id,
+    );
+    const moversWithImage = await request('/api/analytics/movers', { cookie: login.cookie });
+    assert.equal(moversWithImage.status, 200);
+    const imageProduct = moversWithImage.body.data.fast.find((product) => product.product_id === imageFixtureProduct.product_id);
+    assert.ok(imageProduct);
+    assert.equal(imageProduct.has_image, true);
+  } finally {
+    await db.prepare('UPDATE products SET image_data = ?, image_mime = ? WHERE id = ?').run(
+      originalImage.image_data,
+      originalImage.image_mime,
+      imageFixtureProduct.product_id,
+    );
+  }
+
+  const streamResponse = await fetch(`${baseUrl}/api/alerts/stream`, {
+    headers: { cookie: login.cookie },
+    signal: AbortSignal.timeout(5000),
+  });
   assert.equal(streamResponse.status, 200);
   assert.equal(streamResponse.headers.get('content-type')?.startsWith('text/event-stream'), true);
   const reader = streamResponse.body.getReader();
@@ -110,7 +140,7 @@ async function main() {
 
   console.log(JSON.stringify({
     passed: true,
-    checks: ['feedback-status-queue-and-history', 'feedback-filter-before-limit', 'kpis', 'movers', 'sales-trend', 'abc-pareto', 'days-of-stock', 'unmet-demand', 'returns-by-reason', 'alerts', 'todays-actions', 'sse-event-bus'],
+    checks: ['feedback-status-queue-and-history', 'feedback-filter-before-limit', 'kpis', 'movers', 'movers-catalog-images', 'sales-trend', 'abc-pareto', 'days-of-stock', 'unmet-demand', 'returns-by-reason', 'alerts', 'todays-actions', 'sse-event-bus'],
   }, null, 2));
   await new Promise((resolve) => server.close(resolve));
   await app.locals.db.close();

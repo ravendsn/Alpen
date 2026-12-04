@@ -34,7 +34,13 @@ async function start() {
   }
   const app = createApp({ db });
   const server = app.listen(env.port, '0.0.0.0', () => {
-    console.log(`Alpen listening on port ${env.port}`);
+    const { port } = server.address();
+    if (env.nodeEnv === 'production') {
+      console.log(`Alpen listening on port ${port}`);
+      return;
+    }
+    const path = port === 3000 ? '/' : '/?apiBase=/api';
+    console.log(`Alpen is ready. Open http://localhost:${port}${path}`);
   });
 
   function shutdown(signal) {

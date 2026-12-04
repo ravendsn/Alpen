@@ -10,7 +10,8 @@
     "seed": "node scripts/seed.js",
     "admin:recover": "node scripts/recover-admin.js",
     "repair:demo-emails": "node scripts/repair-demo-customer-emails.js",
-    "check": "node --check server/server.js && node --check server/app.js && node --check public/js/app.js && node --check scripts/seed.js && node --check scripts/repair-demo-customer-emails.js && node --check scripts/recover-admin.js",
+    "check": "node --check server/server.js && node --check server/app.js && node --check server/db/postgres.js && node --check public/js/app.js && node --check scripts/seed.js && node --check scripts/repair-demo-customer-emails.js && node --check scripts/recover-admin.js && node --check scripts/test.js && node --check scripts/smoke-milestone2.js && node --check scripts/smoke-milestone3.js",
+    "test": "npm run check && node scripts/test.js",
     "smoke:m2": "node scripts/smoke-milestone2.js",
     "smoke:m3": "node scripts/smoke-milestone3.js"
   },

@@ -337,6 +337,19 @@ textarea:focus-visible {
   cursor: not-allowed;
   opacity: 0.45;
 }
+.refresh-button {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  border-color: var(--hairline-strong);
+  border-radius: 50%;
+  background: var(--surface-2);
+}
+.refresh-button:hover {
+  border-color: rgba(6, 214, 160, 0.5);
+  background: var(--surface-3);
+  color: var(--ink);
+}
 .back-link {
   display: inline-flex;
   align-items: center;
@@ -976,6 +989,9 @@ textarea:focus-visible {
 }
 .login-password-field input {
   padding-right: 60px;
+}
+.login-password-field input::-ms-reveal {
+  display: none;
 }
 .login-password-toggle {
   position: absolute;

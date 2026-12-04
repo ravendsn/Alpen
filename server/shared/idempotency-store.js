@@ -1,10 +1,10 @@
 const AppError = require('./errors/app-error');
 const ERROR_CODES = require('./errors/error-codes');
 
-async function getStoredIdempotency(db, userId, key, endpoint) {
+async function getStoredIdempotency(db, userId, key) {
   return await db.prepare(`SELECT user_id, idem_key, endpoint, request_hash,
       response_status, response_body FROM idempotency_keys
-    WHERE user_id = ? AND idem_key = ? AND endpoint = ?`).get(userId, key, endpoint);
+    WHERE user_id = ? AND idem_key = ?`).get(userId, key);
 }
 
 async function claimIdempotency(db, { userId, key, endpoint, requestHash }) {
@@ -16,10 +16,10 @@ async function claimIdempotency(db, { userId, key, endpoint, requestHash }) {
     requestHash,
   );
 
-  const row = await getStoredIdempotency(db, userId, key, endpoint);
+  const row = await getStoredIdempotency(db, userId, key);
   if (!row) throw new AppError(500, ERROR_CODES.INTERNAL_ERROR, 'Unable to claim idempotency key');
-  if (row.request_hash !== requestHash) {
-    throw new AppError(422, ERROR_CODES.IDEMPOTENCY_KEY_REUSED, 'Idempotency key was used with a different request body');
+  if (row.endpoint !== endpoint || row.request_hash !== requestHash) {
+    throw new AppError(422, ERROR_CODES.IDEMPOTENCY_KEY_REUSED, 'Idempotency key was used with a different endpoint or request body');
   }
   if (inserted.changes === 0 && row.response_status === null) {
     throw new AppError(409, ERROR_CODES.IDEMPOTENCY_IN_PROGRESS, 'A request with this idempotency key is already in progress');
@@ -45,4 +45,4 @@ function replayIfAvailable(row, res) {
   return true;
 }
 
-module.exports = { claimIdempotency, getStoredIdempotency, storeIdempotencyResponse, replayIfAvailable };
+module.exports = { claimIdempotency, storeIdempotencyResponse, replayIfAvailable };

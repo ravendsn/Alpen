@@ -8,6 +8,11 @@ let activeServer;
 async function main() {
   const app = createApp();
   activeApp = app;
+  assert.equal((await app.locals.db.prepare('PRAGMA foreign_keys').get()).foreign_keys, 1);
+  await assert.rejects(
+    app.locals.db.prepare('UPDATE stock_levels SET reserved = on_hand + 1 WHERE product_id = 1').run(),
+    /CHECK constraint failed/,
+  );
   const server = await new Promise((resolve) => {
     const instance = app.listen(0, '127.0.0.1', () => resolve(instance));
   });
@@ -202,6 +207,14 @@ async function main() {
   const officeReturns = await request('/api/returns', { cookie: officeCookie });
   assert.equal(officeReturns.status, 200);
   assert.ok(approvals.body.data.some((approval) => approval.id === approvalId));
+  const readReserved = () => app.locals.db.prepare('SELECT reserved FROM stock_levels WHERE product_id = ?').get(expensiveProduct.id);
+  const reservationBeforeHold = await readReserved();
+  const held = await request(`/api/approvals/${approvalId}/hold`, { method: 'POST', body: { note: 'Verify availability' }, cookie: officeCookie });
+  assert.equal(held.status, 200);
+  assert.equal(held.body.data.status, 'ON_HOLD');
+  assert.deepEqual(await readReserved(), reservationBeforeHold);
+  const openApprovals = await request('/api/approvals?status=ON_HOLD', { cookie: officeCookie });
+  assert.ok(openApprovals.body.data.some((approval) => approval.id === approvalId));
   const approved = await request(`/api/approvals/${approvalId}/approve`, { method: 'POST', body: {}, cookie: officeCookie });
   assert.equal(approved.status, 200);
   assert.equal(approved.body.data.status, 'APPROVED');
@@ -232,6 +245,9 @@ async function main() {
   const returnReplay = await request(`/api/orders/${approved.body.data.id}/returns`, { method: 'POST', body: returnBody, cookie: warehouseCookie, headers: { 'Idempotency-Key': returnKey } });
   assert.equal(returnReplay.status, 201);
   assert.equal(returnReplay.replayed, 'true');
+  const wrongReturnEndpoint = await request('/api/orders/999999/returns', { method: 'POST', body: returnBody, cookie: warehouseCookie, headers: { 'Idempotency-Key': returnKey } });
+  assert.equal(wrongReturnEndpoint.status, 422);
+  assert.equal(wrongReturnEndpoint.body.error.code, 'IDEMPOTENCY_KEY_REUSED');
 
   const managerCookie = await login('manager1', 'manager1234');
   const managerAnalytics = await request('/api/analytics/overview', { cookie: managerCookie });
@@ -439,7 +455,7 @@ async function main() {
 
   console.log(JSON.stringify({
     passed: true,
-    checks: ['auth-rate-limit', 'signup-pending', 'signup-admin-approval-decline', 'admin-user-edit-deactivation', 'profile-photo-self-service', 'role-access', 'agent-order-scope', 'product-read', 'product-image-upload-archive', 'idempotent-submit', 'approval', 'pick-pack-dispatch', 'return-restock', 'cancel-release', 'insufficient-stock-replay', 'm6-stub'],
+    checks: ['sqlite-foreign-keys', 'reserved-stock-constraint', 'auth-rate-limit', 'signup-pending', 'signup-admin-approval-decline', 'admin-user-edit-deactivation', 'profile-photo-self-service', 'role-access', 'agent-order-scope', 'product-read', 'product-image-upload-archive', 'idempotent-submit', 'hold-retains-reservation', 'approval', 'pick-pack-dispatch', 'return-restock', 'idempotency-endpoint-conflict', 'cancel-release', 'insufficient-stock-replay', 'm6-stub'],
   }, null, 2));
   await new Promise((resolve) => server.close(resolve));
   await app.locals.db.close();
@@ -450,6 +466,6 @@ async function main() {
 main().catch(async (error) => {
   console.error(error);
   if (activeServer) await new Promise((resolve) => activeServer.close(resolve));
-  activeApp?.locals.db.close();
+  await activeApp?.locals.db.close();
   process.exitCode = 1;
 });
