@@ -1,5 +1,5 @@
 const env = require('../server/config/env');
-const { openInitializedDatabase, transaction } = require('../server/db/connection');
+const { openInitializedDatabase, sqliteTransaction } = require('../server/db/connection');
 
 // These are the documented demo customers from scripts/seed.js. The repair is
 // intentionally name-scoped and only fills blank emails; it never overwrites
@@ -47,7 +47,7 @@ function repairDemoCustomerEmails() {
   };
 
   if (dryRun) run();
-  else transaction(db, run);
+  else sqliteTransaction(db, run);
   db.close();
 
   console.log(JSON.stringify({

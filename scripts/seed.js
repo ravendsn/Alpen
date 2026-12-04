@@ -1,7 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const env = require('../server/config/env');
-const { openInitializedDatabase, transaction } = require('../server/db/connection');
+const { openInitializedDatabase, sqliteTransaction } = require('../server/db/connection');
 const { hashPassword } = require('../server/shared/utils/password');
 
 const products = [
@@ -73,7 +73,7 @@ function seed() {
   const db = openInitializedDatabase({ dbPath: env.dbPath, schemaPath: env.schemaPath });
   const random = makeRandom();
 
-  transaction(db, () => {
+  sqliteTransaction(db, () => {
     const insertUser = db.prepare('INSERT INTO users (username, full_name, password_hash, role) VALUES (?, ?, ?, ?)');
     const userIds = new Map();
     for (const [username, fullName, role, password] of users) {

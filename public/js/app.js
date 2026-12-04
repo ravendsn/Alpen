@@ -623,7 +623,7 @@
         <div class="table-wrap"><table><thead><tr><th>Applicant</th><th>Requested</th><th>Assign role</th><th>Review</th></tr></thead><tbody>${signupRows}</tbody></table></div>
       </section>
       <div class="grid grid-2" style="margin-top:16px">
-        <section class="panel"><div class="panel-head"><div><h2 class="panel-title">Users & roles</h2><p class="panel-subtitle">Edit profiles, roles, and workspace access.</p></div><span class="status-badge">${number(users.value.length)} users</span></div><div class="table-wrap"><table><thead><tr><th>User</th><th>Role</th><th>Status</th><th>Actions</th></tr></thead><tbody>${userRows}</tbody></table></div></section>
+        <section class="panel"><div class="panel-head"><div><h2 class="panel-title">Users & roles</h2><p class="panel-subtitle">Edit profiles, roles, and workspace access.</p></div><div class="toolbar-actions"><span class="status-badge">${number(users.value.length)} users</span><button class="button button-primary button-compact" type="button" data-open-add-user="true">Add user</button></div></div><div class="table-wrap"><table><thead><tr><th>User</th><th>Role</th><th>Status</th><th>Actions</th></tr></thead><tbody>${userRows}</tbody></table></div></section>
         <section class="panel"><div class="panel-head"><div><h2 class="panel-title">Catalog visibility</h2><p class="panel-subtitle">Manage catalog records without bypassing M2.</p></div><div class="toolbar-actions"><button class="button button-secondary button-compact" data-view="products" type="button">Open catalog</button><button class="button button-primary button-compact" data-open-product-modal="true" type="button">+ Add product</button></div></div><div class="table-wrap"><table><thead><tr><th>Product</th><th>Available</th><th>Status</th></tr></thead><tbody>${productRows}</tbody></table></div></section>
       </div>
       <section class="panel" style="margin-top:16px"><div class="panel-head"><div><h2 class="panel-title">Recent audit trail</h2><p class="panel-subtitle">Who / when / what, captured by the backend.</p></div><span class="status-badge">${number(audit.value.length)} recent</span></div><div class="table-wrap"><table><thead><tr><th>Action</th><th>Entity</th><th>Actor</th><th>When</th></tr></thead><tbody>${auditRows}</tbody></table></div></section>`,
@@ -649,6 +649,21 @@
         <p id="user-edit-error" class="form-error" role="alert"></p>
       </form>`,
       '<button class="button button-secondary" type="button" data-close-modal="true">Cancel</button><button class="button button-primary" type="submit" form="user-edit-form">Save changes</button>',
+    );
+  }
+
+  function openAddUserModal() {
+    openModal(
+      'Add user',
+      '',
+      `<form id="add-user-form" class="form-grid">
+        <div class="field"><label class="field-label" for="new-user-name">Full name</label><input id="new-user-name" name="full_name" required maxlength="150" data-modal-autofocus></div>
+        <div class="field"><label class="field-label" for="new-user-username">Username</label><input id="new-user-username" name="username" required maxlength="100" autocomplete="off"></div>
+        <div class="field"><label class="field-label" for="new-user-role">Role</label><select id="new-user-role" name="role" required><option value="">Select role</option>${roleOptionsMarkup()}</select></div>
+        <div class="field"><label class="field-label" for="new-user-password">Password</label><input id="new-user-password" name="password" type="password" required minlength="8" maxlength="200" autocomplete="new-password"></div>
+        <p class="form-error field full" role="alert"></p>
+      </form>`,
+      '<button class="button button-secondary" type="button" data-close-modal="true">Cancel</button><button class="button button-primary" type="submit" form="add-user-form">Create user</button>',
     );
   }
 
@@ -730,6 +745,21 @@
   async function handleModalSubmit(event) {
     const form = event.target; if (!form.id) return; event.preventDefault();
     try {
+      if (form.id === 'add-user-form') {
+        const submitter = event.submitter;
+        if (submitter?.disabled) return;
+        if (submitter) submitter.disabled = true;
+        form.querySelector('.form-error').textContent = '';
+        try {
+          await api('/users', { method: 'POST', body: Object.fromEntries(new FormData(form)) });
+          closeModal();
+          showToast('User created.', 'success');
+          await renderView();
+        } finally {
+          if (submitter) submitter.disabled = false;
+        }
+        return;
+      }
       if (form.id === 'customer-form') {
         const name = $('#customer-name').value.trim();
         const email = $('#customer-email').value.trim().toLowerCase();
@@ -859,6 +889,7 @@
     }
     if (target.dataset.view) { event.preventDefault(); closeNotificationCenter(); closeModal(); await navigateToView(target.dataset.view); return; }
     if (target.dataset.openGlobalSearch) { openGlobalSearch(); return; }
+    if (target.dataset.openAddUser && state.user?.role === 'ADMIN') { openAddUserModal(); return; }
     if (target.dataset.openCustomerModal) { openCustomerModal(); return; }
     if (target.dataset.editCustomer) { const customer = state.cachedCustomers.find((item) => item.id === Number(target.dataset.editCustomer)); if (customer) openCustomerEditModal(customer); return; }
     if (target.dataset.openProductModal) { openProductModal(); return; }

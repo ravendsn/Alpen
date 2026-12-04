@@ -1,4 +1,4 @@
-function recordAudit(db, {
+async function recordAudit(db, {
   actorUserId = null,
   action,
   entityType,
@@ -8,7 +8,7 @@ function recordAudit(db, {
   note = null,
   createdAt = new Date().toISOString(),
 }) {
-  db.prepare(`INSERT INTO audit_log
+  await db.prepare(`INSERT INTO audit_log
     (actor_user_id, action, entity_type, entity_id, before_json, after_json, note, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(
     actorUserId,

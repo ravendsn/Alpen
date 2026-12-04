@@ -15,11 +15,12 @@
     "smoke:m3": "node scripts/smoke-milestone3.js"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22.13.0"
   },
   "dependencies": {
     "@supabase/server": "^1.10.0",
-    "better-sqlite3": "^13.2.0",
-    "express": "^5.1.0"
+    "express": "^5.1.0",
+    "express-rate-limit": "^8.7.5",
+    "pg": "8.23.1"
   }
 }
